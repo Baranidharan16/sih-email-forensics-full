@@ -182,6 +182,8 @@ app.include_router(auth_router)                            # public: register/lo
 app.include_router(analysis_router, dependencies=AUTH)     # scans are saved under the caller
 app.include_router(assistant_router, dependencies=AUTH)    # paid AI APIs — no anonymous use
 app.include_router(gmail_router)                           # per-route auth (OAuth callback is public)
+from routes.agent_gateway import build_router
+app.include_router(build_router(get_current_user), prefix="/api/v1")
 
 from app.api.v1 import investigations, alerts, blockchain, dashboard, timeline, cases, chat, sse, system, privacy  # noqa: E402
 

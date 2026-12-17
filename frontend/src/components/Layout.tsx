@@ -21,6 +21,7 @@ const NAV_ITEMS = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutGrid, end: true },
       { to: "/alerts", label: "SOC Threat Center", icon: AlertTriangle },
+      { to: "/agents", label: "Agent Firewall", icon: Lock },
       { to: "/soc/config", label: "SOC Alarm Config", icon: Siren },
       { to: "/campaigns", label: "Campaigns & Clusters", icon: Network },
     ],
