@@ -11,6 +11,7 @@ import IntegrityLedgerPage from "./pages/IntegrityLedgerPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
 import { PerformancePage } from "./pages/PerformancePage";
 import { PrivacyPage } from "./pages/PrivacyPage";
+import ImageForensicsPage from "./pages/ImageForensicsPage";
 import SOCConfigPage from "./pages/SOCConfigPage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
@@ -58,6 +59,7 @@ export default function App() {
                 {/* Evidence & Forensics */}
                 <Route path="/evidence" element={<EvidenceVaultPage />} />
                 <Route path="/evidence-vault" element={<EvidenceVaultPage />} />
+                <Route path="/image-forensics" element={<ImageForensicsPage />} />
                 <Route path="/ledger" element={<IntegrityLedgerPage />} />
                 <Route path="/privacy" element={<PrivacyPage />} />
 

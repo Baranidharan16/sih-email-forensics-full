@@ -1,0 +1,111 @@
+openapi: 3.1.0
+info:
+  title: MailShield Image Forensics API
+  version: 1.0.0
+  description: Local, privacy-preserving Image Forensics Engine API for standalone UI and n8n integration.
+servers:
+  - url: http://127.0.0.1:8000
+    description: Localhost (Windows / native)
+  - url: http://host.docker.internal:8000
+    description: From inside Docker container (e.g., n8n in Docker)
+security:
+  - ApiKeyAuth: []
+  - BearerAuth: []
+paths:
+  /api/forensics/analyze:
+    post:
+      summary: Submit an image for forensic analysis
+      parameters:
+        - name: async_mode
+          in: query
+          required: false
+          schema:
+            type: boolean
+            default: true
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "202":
+          description: Analysis accepted
+        "400":
+          description: Empty file
+        "401":
+          description: Unauthorized
+        "413":
+          description: File too large
+  /api/forensics/status/{analysis_id}:
+    get:
+      summary: Get analysis processing status
+      parameters:
+        - name: analysis_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Current job status
+        "404":
+          description: Analysis not found
+  /api/forensics/results/{analysis_id}:
+    get:
+      summary: Get structured forensic findings, risk assessment, and visuals
+      parameters:
+        - name: analysis_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Forensic results
+        "404":
+          description: Analysis not found
+  /api/forensics/events/{analysis_id}:
+    get:
+      summary: Get processing stage events
+      parameters:
+        - name: analysis_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Processing events
+        "404":
+          description: Analysis not found
+  /api/forensics/report/{analysis_id}:
+    get:
+      summary: Get final structured forensic report
+      parameters:
+        - name: analysis_id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Final forensic report
+        "404":
+          description: Analysis not found
+        "409":
+          description: Analysis still in progress
+components:
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: X-API-Key
+    BearerAuth:
+      type: http
+      scheme: bearer

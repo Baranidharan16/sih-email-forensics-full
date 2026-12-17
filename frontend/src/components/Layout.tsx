@@ -4,7 +4,7 @@ import {
   LayoutGrid, UploadCloud, History, Archive, Link2,
   Settings, ChevronRight, Sparkles, AlertTriangle,
   Brain, Search, Bell, Menu, X, Network, Activity, Lock,
-  UserCheck, LogOut, ArrowUp, Siren,
+  UserCheck, LogOut, ArrowUp, Siren, FileSearch,
 } from "lucide-react";
 import SOCAlarmCenter from "./SOCAlarmCenter";
 import MorphingSvgBackground from "./MorphingSvgBackground";
@@ -37,6 +37,7 @@ const NAV_ITEMS = [
     group: "FORENSICS",
     items: [
       { to: "/evidence-vault", label: "Evidence Vault", icon: Archive },
+      { to: "/image-forensics", label: "Image Forensics", icon: FileSearch },
       { to: "/ledger", label: "Integrity Ledger", icon: Link2 },
       { to: "/privacy", label: "Privacy & Compliance", icon: Lock },
     ],

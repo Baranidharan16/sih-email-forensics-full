@@ -43,6 +43,7 @@ from routes.analysis import router as analysis_router
 from routes.assistant import router as assistant_router
 from routes.auth import router as auth_router
 from routes.gmail import router as gmail_router
+from routes.image_forensics import router as image_forensics_router
 
 # Setup logging
 logging.basicConfig(
@@ -182,6 +183,7 @@ app.include_router(auth_router)                            # public: register/lo
 app.include_router(analysis_router, dependencies=AUTH)     # scans are saved under the caller
 app.include_router(assistant_router, dependencies=AUTH)    # paid AI APIs — no anonymous use
 app.include_router(gmail_router)                           # per-route auth (OAuth callback is public)
+app.include_router(image_forensics_router)                 # independent Image Forensics API (local key / JWT)
 from routes.agent_gateway import build_router
 app.include_router(build_router(get_current_user), prefix="/api/v1")
 
