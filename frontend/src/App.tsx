@@ -1,3 +1,4 @@
+import AgentFirewall from "./pages/AgentFirewall";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./components/Layout";
 import DashboardPage from "./pages/DashboardPage";
@@ -51,6 +52,7 @@ export default function App() {
                 <Route path="/alerts" element={<AlertsPage />} />
                 <Route path="/soc" element={<AlertsPage />} />
                 <Route path="/soc/config" element={<SOCConfigPage />} />
+                <Route path="/agents" element={<AgentFirewall />} />
                 <Route path="/campaigns" element={<CampaignsPage />} />
 
                 {/* Evidence & Forensics */}
