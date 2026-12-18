@@ -101,6 +101,7 @@ def _require_gmail_session(current_user: User, db: Session):
 async def google_auth_login(
     redirect: Optional[bool] = Query(False, description="Redirect directly to Google in browser if true"),
     origin: Optional[str] = Query(None, description="Originating frontend URL to redirect back to"),
+    include_send: bool = Query(False, description="Request gmail.send scope only when explicitly authorized"),
     current_user: User = Depends(get_required_current_user),
 ):
     """
@@ -121,7 +122,7 @@ async def google_auth_login(
     state_token = _jwt.encode(state_payload, _settings.JWT_SECRET_KEY, algorithm="HS256")
 
     try:
-        auth_url = build_authorization_url(state=state_token)
+        auth_url = build_authorization_url(state=state_token, include_send=include_send)
     except ValueError as e:
         logger.error("Failed to build Google authorization URL: %s", e)
         raise HTTPException(
@@ -203,6 +204,15 @@ async def google_auth_callback(
     try:
         await save_user_gmail_tokens(user_id=user_id, tokens=tokens, db=db)
         logger.info("Gmail OAuth tokens securely stored for user_id=%s", user_id)
+        try:
+            from app.aegis.events import emit_timeline_event
+            emit_timeline_event(
+                db, user_id=user_id, agent="SYSTEM", event_type="GMAIL_CONNECTED",
+                severity="SUCCESS", title="Gmail connected successfully",
+                detail="Unified Google OAuth authorized; SENTINEL & HERMES share this backend mailbox connection.",
+            )
+        except Exception:  # noqa: BLE001
+            pass
         # Start real-time monitoring immediately (don't wait for the next poll cycle).
         try:
             import asyncio
@@ -267,12 +277,15 @@ async def get_gmail_status(
         except Exception as exc:  # noqa: BLE001
             gmail_error = f"Could not reach Gmail: {type(exc).__name__}"
 
+    granted = set((account.granted_scopes or "").split())
     return {
         "connected": True,
         "email": account.google_email or "",
         "messages_total": messages_total,
         "gmail_error": gmail_error,
         "user_id": current_user.id,
+        "send_authorized": "https://www.googleapis.com/auth/gmail.send" in granted,
+        "granted_scopes": sorted(granted),
         "connected_at": account.connected_at.isoformat() if account.connected_at else None,
     }
 
@@ -376,6 +389,20 @@ async def analyze_gmail_message(
     from app.models.investigation import Investigation as _Inv
     investigation = db.get(_Inv, analysis_res.analysis_id)
 
+    collab_res = None
+    try:
+        from app.aegis.collaboration import run_agent_collaboration
+        collab_res = await run_agent_collaboration(
+            db=db,
+            user_id=current_user.id,
+            email_id=message_id,
+            raw_bytes=raw_bytes,
+            investigation_id=investigation.id,
+            source="GMAIL_MANUAL",
+        )
+    except Exception as exc:  # noqa: BLE001
+        logger.warning("Manual Gmail collaboration note: %s", type(exc).__name__)
+
     return {
         "analysis": analysis_res,
         "investigation_id": investigation.id,
@@ -383,6 +410,7 @@ async def analyze_gmail_message(
         "quarantined": quarantined,
         "evidence_hash": hashlib.sha256(raw_bytes).hexdigest(),
         "source": "GMAIL_OAUTH_ACQUISITION",
+        "aegis_collaboration": collab_res,
     }
 
 
@@ -561,8 +589,22 @@ async def disconnect_gmail_account(
     current_user: User = Depends(get_required_current_user),
     db: Session = Depends(get_db),
 ):
-    """Removes Gmail OAuth tokens for the current user."""
+    """Removes Gmail OAuth tokens for the current user and pauses background monitoring."""
     disconnect_user_gmail(current_user.id, db)
+    from app.models.processed_email import MonitorState
+    st = db.get(MonitorState, current_user.id)
+    if st:
+        st.enabled = False
+        db.commit()
+    try:
+        from app.aegis.events import emit_timeline_event
+        emit_timeline_event(
+            db, user_id=current_user.id, agent="SYSTEM", event_type="GMAIL_DISCONNECTED",
+            severity="WARN", title="Gmail disconnected",
+            detail="OAuth tokens removed and automatic background monitoring paused.",
+        )
+    except Exception:  # noqa: BLE001
+        pass
     return {"status": "DISCONNECTED", "user_id": current_user.id}
 
 

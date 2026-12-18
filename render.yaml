@@ -8,7 +8,7 @@ services:
     dockerContext: .
     plan: free
     autoDeploy: true
-    healthCheckPath: /api/v1/health
+    healthCheckPath: /ping   # no DB query, so the free Neon database can sleep when idle
     envVars:
       - key: APP_ENV
         value: production
@@ -46,7 +46,7 @@ services:
       - key: GMAIL_MONITOR_ENABLED
         value: "true"
       - key: GMAIL_POLL_INTERVAL_SECONDS
-        value: "60"
+        value: "900"                # 15 min: keeps Neon within its free compute hours
       - key: GMAIL_AUTO_QUARANTINE
         value: "false"
       - key: DATA_RETENTION_DAYS

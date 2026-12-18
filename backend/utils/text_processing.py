@@ -8,6 +8,8 @@ from typing import List, Set, Tuple
 from urllib.parse import urlparse
 import tldextract
 
+_TLDX = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=False)
+
 
 # Pre-compile URL regex for robust extraction
 URL_REGEX = re.compile(
@@ -75,7 +77,7 @@ def extract_domain(input_str: str) -> str:
         parsed = urlparse(input_str if "://" in input_str else f"http://{input_str}")
         input_str = parsed.hostname or input_str
 
-    ext = tldextract.extract(input_str)
+    ext = _TLDX(input_str)
     if ext.domain and ext.suffix:
         return f"{ext.domain}.{ext.suffix}".lower()
     return input_str.lower().strip()
@@ -98,7 +100,7 @@ def check_suspicious_url(url: str) -> Tuple[bool, List[str]]:
         reasons.append("Direct IP address used instead of domain")
 
     # 3. Suspicious TLD
-    ext = tldextract.extract(hostname)
+    ext = _TLDX(hostname)
     if ext.suffix.lower() in SUSPICIOUS_TLDS:
         reasons.append(f"High-risk TLD (.{ext.suffix})")
 

@@ -106,6 +106,7 @@ def init_db() -> None:
     from app.models import auth_session  # noqa: F401  ← login sessions + password resets
     from app.models import processed_email  # noqa: F401  ← real-time monitor dedup/state
     from app.models import advanced  # noqa: F401  ← sandbox / GRC / VAPT / SOC alarm tables
+    from app.models import aegis  # noqa: F401  ← SENTINEL / HERMES / AEGIS / Attack Lab tables
 
     db_log = _logging.getLogger("mailshield.db")
     try:

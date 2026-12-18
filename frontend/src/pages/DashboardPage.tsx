@@ -16,6 +16,8 @@ import { ClassificationBadge, SeverityBadge } from "../components/Badges";
 import LiveThreatFeed from "../components/LiveThreatFeed";
 import RealtimeMonitorPanel from "../components/RealtimeMonitorPanel";
 import MailShieldLiveAnalysis from "../components/MailShieldLiveAnalysis";
+import AgentCommandCentre from "../components/AgentCommandCentre";
+import { setMonitorEnabled } from "../api/client";
 import {
   ShieldAlert, ShieldCheck, Activity, Database, AlertTriangle,
   Cpu, RefreshCw, UploadCloud, Link2, ArrowUpRight, Shield,
@@ -130,11 +132,11 @@ export default function DashboardPage() {
 
   useEffect(() => { load(); }, []);
 
-  const handleConnectGmail = async () => {
+  const handleConnectGmail = async (includeSend = false) => {
     setGmailLoading(true);
     setGmailError(null);
     try {
-      const { authorization_url } = await getGmailAuthUrl();
+      const { authorization_url } = await getGmailAuthUrl(includeSend);
       if (authorization_url) {
         window.location.href = authorization_url;
       }
@@ -272,9 +274,32 @@ export default function DashboardPage() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2.5 self-end sm:self-auto">
+          <div className="flex items-center gap-2.5 self-end sm:self-auto flex-wrap">
             {gmailStatus?.connected ? (
               <>
+                <button
+                  onClick={async () => {
+                    try {
+                      await setMonitorEnabled(true);
+                      setGmailError(null);
+                    } catch {}
+                  }}
+                  className="btn-glass-secondary text-xs px-3 py-2 flex items-center gap-1.5 cursor-pointer"
+                  title="Enable AI background monitoring for authorized emails"
+                >
+                  <Zap className="h-3.5 w-3.5 text-phosphor-400" />
+                  AI Monitoring ON
+                </button>
+                {!gmailStatus.send_authorized && (
+                  <button
+                    onClick={() => handleConnectGmail(true)}
+                    disabled={gmailLoading}
+                    className="btn-glass-secondary text-xs px-3 py-2 flex items-center gap-1.5 cursor-pointer"
+                    title="Request separate gmail.send permission for authorized HERMES replies"
+                  >
+                    Authorize Send
+                  </button>
+                )}
                 <button
                   onClick={() => setShowGmailDrawer(!showGmailDrawer)}
                   className="btn-glass-secondary text-xs px-3.5 py-2 flex items-center gap-1.5 cursor-pointer"
@@ -295,7 +320,7 @@ export default function DashboardPage() {
               </>
             ) : (
               <button
-                onClick={handleConnectGmail}
+                onClick={() => handleConnectGmail(false)}
                 disabled={gmailLoading}
                 className="btn-glass-secondary text-xs px-4 py-2.5 flex items-center gap-2 cursor-pointer"
               >
@@ -458,6 +483,9 @@ export default function DashboardPage() {
 
       {/* Real-time Gmail monitor (server-side, automatic) */}
       <RealtimeMonitorPanel />
+
+      {/* AI Agent Command Centre (SENTINEL, HERMES, ARGUS, AEGIS) */}
+      <AgentCommandCentre onRefreshParent={load} />
 
       {/* Recent Alerts Table */}
       {recentAlerts.length > 0 && (

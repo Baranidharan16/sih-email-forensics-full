@@ -46,12 +46,26 @@ def delete_my_data(user: User = Depends(get_current_user), db: Session = Depends
     """Right to erasure: deletes all of the caller's investigations, evidence files,
     monitor records and stored Gmail OAuth tokens. The login account itself stays."""
     from app.models.gmail_account import GmailAccount
+    from app.models.aegis import (
+        AegisAuditEvent,
+        AgentSettings,
+        AgentTimelineEvent,
+        HermesDraft,
+        LabEvaluationRun,
+        SentinelReport,
+    )
     from app.services.data_lifecycle import delete_investigations
     ids = [r[0] for r in db.query(Investigation.id).filter(Investigation.user_id == user.id).all()]
     n = delete_investigations(db, ids)
     db.query(ProcessedEmail).filter(ProcessedEmail.user_id == user.id).delete(synchronize_session=False)
     db.query(MonitorState).filter(MonitorState.user_id == user.id).delete(synchronize_session=False)
     db.query(GmailAccount).filter(GmailAccount.user_id == user.id).delete(synchronize_session=False)
+    db.query(SentinelReport).filter(SentinelReport.user_id == user.id).delete(synchronize_session=False)
+    db.query(HermesDraft).filter(HermesDraft.user_id == user.id).delete(synchronize_session=False)
+    db.query(AegisAuditEvent).filter(AegisAuditEvent.user_id == user.id).delete(synchronize_session=False)
+    db.query(AgentTimelineEvent).filter(AgentTimelineEvent.user_id == user.id).delete(synchronize_session=False)
+    db.query(LabEvaluationRun).filter(LabEvaluationRun.user_id == user.id).delete(synchronize_session=False)
+    db.query(AgentSettings).filter(AgentSettings.user_id == user.id).delete(synchronize_session=False)
     db.commit()
     return {"deleted_investigations": n, "gmail_tokens_deleted": True,
             "message": "All your forensic data and stored Gmail tokens were deleted."}

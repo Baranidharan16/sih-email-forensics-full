@@ -93,7 +93,7 @@ def _extractor():
     global _TLDX
     if _TLDX is None:
         import tldextract
-        _TLDX = tldextract.TLDExtract(suffix_list_urls=())
+        _TLDX = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=False)
     return _TLDX
 
 

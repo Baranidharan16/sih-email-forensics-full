@@ -4,7 +4,7 @@ import {
   LayoutGrid, UploadCloud, History, Archive, Link2,
   Settings, ChevronRight, Sparkles, AlertTriangle,
   Brain, Search, Bell, Menu, X, Network, Activity, Lock,
-  UserCheck, LogOut, ArrowUp, Siren,
+  UserCheck, LogOut, ArrowUp, Siren, FlaskConical,
 } from "lucide-react";
 import SOCAlarmCenter from "./SOCAlarmCenter";
 import MorphingSvgBackground from "./MorphingSvgBackground";
@@ -23,6 +23,7 @@ const NAV_ITEMS = [
       { to: "/alerts", label: "SOC Threat Center", icon: AlertTriangle },
       { to: "/soc/config", label: "SOC Alarm Config", icon: Siren },
       { to: "/campaigns", label: "Campaigns & Clusters", icon: Network },
+      { to: "/attack-lab", label: "Attack Simulation Lab", icon: FlaskConical },
     ],
   },
   {
@@ -240,11 +241,11 @@ export default function Layout() {
             </div>
             <div>
               <div className="font-bold tracking-tight text-lab-100 leading-none text-[15px] flex items-center gap-1.5">
-                MailShield
+                MailShield AEGIS
                 <Sparkles size={11} className="text-phosphor-400 opacity-75" />
               </div>
               <div className="text-[9.5px] text-lab-500 evidence-tag mt-0.5 leading-none">
-                AI-POWERED EMAIL FORENSICS
+                AGENT FIREWALL &amp; FORENSICS
               </div>
             </div>
           </div>
@@ -304,7 +305,7 @@ export default function Layout() {
           {/* AI Engine Status & Telemetry footer */}
           <div className="px-2.5 pb-4 pt-1 border-t border-white/[0.06] mt-1 space-y-2">
             <AIEngineStatus compact />
-            <div className="text-[9px] text-lab-600 px-1 font-mono text-center">SIH 2026 · PS 26106 · AICTE CSC</div>
+            <div className="text-[9px] text-lab-600 px-1 font-mono text-center">HackNorth 2026 · PS 2.3 · MailShield AEGIS</div>
           </div>
         </aside>
 

@@ -41,6 +41,7 @@ GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 
 _task: Optional[asyncio.Task] = None
 _last_cycle: dict = {"started_at": None, "finished_at": None, "users": 0, "processed": 0, "errors": 0}
+_user_locks: dict[str, asyncio.Lock] = {}
 
 
 def _now() -> datetime:
@@ -56,16 +57,31 @@ def _aware(dt):
 async def _list_new_ids(access_token: str, after: datetime, limit: int) -> List[str]:
     params = {"labelIds": "INBOX", "maxResults": min(50, max(limit * 3, 10)),
               "q": f"after:{int(after.timestamp())}"}
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        r = await client.get(f"{GMAIL_API_BASE}/messages", params=params,
-                             headers={"Authorization": f"Bearer {access_token}"})
-    if r.status_code != 200:
-        raise RuntimeError(f"Gmail list failed ({r.status_code})")
-    return [m["id"] for m in r.json().get("messages", [])]
+    last_status = 0
+    for attempt in range(3):
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            r = await client.get(f"{GMAIL_API_BASE}/messages", params=params,
+                                 headers={"Authorization": f"Bearer {access_token}"})
+        if r.status_code == 200:
+            return [m["id"] for m in r.json().get("messages", [])]
+        last_status = r.status_code
+        if r.status_code in (429, 500, 502, 503):
+            await asyncio.sleep(1.0 * (attempt + 1))
+            continue
+        break
+    raise RuntimeError(f"Gmail list failed ({last_status})")
 
 
 async def process_user(user_id: str) -> int:
     """One monitoring pass for one user. Returns number of messages analysed."""
+    lock = _user_locks.setdefault(user_id, asyncio.Lock())
+    if lock.locked():
+        return 0
+    async with lock:
+        return await _process_user_unlocked(user_id)
+
+
+async def _process_user_unlocked(user_id: str) -> int:
     from app.database.session import SessionLocal
     from app.models.gmail_account import GmailAccount
     from app.models.processed_email import MonitorState, ProcessedEmail
@@ -122,6 +138,18 @@ async def process_user(user_id: str) -> int:
                 db.add(ProcessedEmail(user_id=user_id, provider_message_id=mid, investigation_id=inv_id,
                                       status="ANALYZED"))
                 db.commit()
+                try:
+                    from app.aegis.collaboration import run_agent_collaboration
+                    await run_agent_collaboration(
+                        db=db,
+                        user_id=user_id,
+                        email_id=mid,
+                        raw_bytes=raw,
+                        investigation_id=inv_id,
+                        source="GMAIL_REALTIME",
+                    )
+                except Exception as collab_exc:  # noqa: BLE001
+                    logger.warning("Monitor collaboration note for %s: %s", mid, type(collab_exc).__name__)
                 count += 1
             except Exception as exc:  # noqa: BLE001
                 db.rollback()

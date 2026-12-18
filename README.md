@@ -13,8 +13,8 @@
 [![Google Gemini AI](https://img.shields.io/badge/Gemini_AI-1.5_Flash-4285F4.svg?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
 
-**Smart India Hackathon (SIH) · Problem Statement: 26106 (AICTE CSC)**  
-*Next-Generation Email Forensics, Attack Graph Analytics, and SOC Incident Response*
+**HackNorth 2026 — Polar Edition (VIT Chennai) · Track: RAG & Agents · Problem Statement: PS 2.3 — Agent Firewall**  
+*Upgraded from Smart India Hackathon (SIH) PS 26106 · MailShield AEGIS Multi-Agent Cybersecurity Platform*
 
 </div>
 
@@ -309,6 +309,74 @@ Everything else (`APP_ENV`, `JWT_SECRET_KEY`, `FRONTEND_URL`, `CORS_ORIGINS`, mo
 | **MailShield Web UI** | **[http://localhost:5173](http://localhost:5173)** | SOC Command Dashboard & Investigation Console |
 | **Backend REST API** | **[http://localhost:8000](http://localhost:8000)** | Core analysis engine |
 | **Interactive API Docs** | **[http://localhost:8000/docs](http://localhost:8000/docs)** | Swagger UI documentation |
+
+---
+
+## 🛡️ HackNorth 2026 Upgrade — MailShield AEGIS (PS 2.3: Agent Firewall)
+
+### Architecture Diagram
+
+```
+                        AUTHENTICATED USER (MailShield SPA)
+                                        │
+                    ┌───────────────────┴───────────────────┐
+                    ▼                                       ▼
+          Unified Gmail OAuth                     Upload / Attack Lab
+     (Minimum scopes; optional send)             (12 Attacks + 10 Legit)
+                    │                                       │
+                    └───────────────────┬───────────────────┘
+                                        ▼
+                       ┌─────────────────────────────────┐
+                       │   AEGIS CENTRALIZED GUARDIAN    │
+                       │ (Deterministic + Semantic Gate) │
+                       │  ALLOW  │  REVIEW  │  BLOCK     │
+                       │  Fail-Closed · SHA-256 Ledger   │
+                       └────────┬───────────────┬────────┘
+                                │               │
+                 ┌──────────────▼──┐         ┌──▼──────────────┐
+                 │    SENTINEL     │         │     HERMES      │
+                 │ Threat Intel +  │────────▶│ Native Python   │
+                 │ Audio Deepfake  │         │ Read/Search/Send│
+                 │ (16kHz / 5s)    │         │ (HITL Gated)    │
+                 └─────────────────┘         └─────────────────┘
+                                        ▲
+                                        │ (Reserved Integration Point)
+                                 ┌──────┴──────┐
+                                 │    ARGUS    │
+                                 │Not Connected│
+                                 └─────────────┘
+```
+
+### Pre-HackNorth vs. HackNorth 2026 Attribution
+
+| Component | Origin | Purpose |
+|---|---|---|
+| React 19 + Tailwind SPA, FastAPI backend, Argon2/JWT Auth, PostgreSQL/SQLite DB, Gmail OAuth & real-time poller, Forensic Header/URL/Domain/Scoring Engine, Keras-Lite/scikit-learn ML+NLP models, SHA-256 Hash-Chain Ledger, Isolated Sandbox, GRC/VAPT/SOC Alarms | **Pre-HackNorth (Existing MailShield)** | Core email forensics, user isolation, evidence preservation, and real-time Gmail monitoring |
+| `backend/app/aegis/guardian.py` (AEGIS Firewall), `sentinel.py` (SENTINEL Threat Agent), `hermes.py` (HERMES native Read/Search/Send without n8n), `audio_deepfake.py` (`waaaaaaheeeeeeeeeeeed/deepfake_audio_detection` router/service), `collaboration.py`, `attack_lab.py` (PS 2.3 Benchmark & Grinch Log), `llm_client.py` (Qwen/Ollama + Gemini + deterministic fallback), `app/models/aegis.py`, `app/api/v1/aegis.py`, `frontend/src/components/AgentCommandCentre.tsx`, `frontend/src/pages/AttackLabPage.tsx` | **Developed during HackNorth 2026 (PS 2.3)** | Multi-agent collaboration, centralized fail-closed Agent Firewall, audio deepfake integration, live agent timeline, user controls, and Attack Simulation Lab |
+
+### Environment Variables Added for AEGIS
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `OLLAMA_BASE_URL` | `http://localhost:11434` | Local Qwen/Ollama endpoint (laptop demo mode; unreachable from Render cloud) |
+| `OLLAMA_MODEL` | `qwen2.5:3b` | Ollama chat model name |
+| `AUDIO_DEEPFAKE_ENABLED` | `false` | Enable loading `waaaaaaheeeeeeeeeeeed/deepfake_audio_detection` locally (requires `torch`, `librosa`, `transformers`) |
+| `AUDIO_DEEPFAKE_MODEL` | `waaaaaaheeeeeeeeeeeed/deepfake_audio_detection` | Hugging Face model repo or local folder |
+| `AUDIO_DEEPFAKE_SERVICE_URL` | `""` | Optional external microservice URL if hosted separately from Render free tier |
+| `AUDIO_DEEPFAKE_MAX_CHUNKS` | `6` | Max 5-second 16 kHz segments evaluated per audio attachment |
+| `AEGIS_ENABLED` | `true` | Centralized AEGIS Guardian enforcement (mandatory for agent tools) |
+
+### Deployment & Resource Notes
+
+- **Cloud (Render 512 MB Free Tier)**: `render.yaml` and `Dockerfile` run `requirements-prod.txt` (without TensorFlow/PyTorch/Transformers so the container fits in 512 MB RAM). `AUDIO_DEEPFAKE_ENABLED=false` and unreachable local `OLLAMA_BASE_URL` are reported honestly in `/api/v1/aegis/command-centre` and `/api/v1/audio-deepfake/health`, with deterministic rule/ML fallbacks active.
+- **Local Laptop Demo Mode**: Install `torch`, `librosa`, and `transformers`, start Ollama (`ollama run qwen2.5:3b`), set `AUDIO_DEEPFAKE_ENABLED=true` in `backend/.env`, and run `python run.py`.
+
+### Remaining Limitations
+
+1. **Audio Deepfake Model**: Truncates/windows audio into 5-second segments at 16 kHz and returns probabilistic confidence scores — not definitive proof of authenticity. Requires PyTorch + librosa + transformers (`AUDIO_DEEPFAKE_ENABLED=true` locally or `AUDIO_DEEPFAKE_SERVICE_URL`).
+2. **Local LLM (Ollama / Qwen)**: Render cannot reach `localhost:11434` on a developer laptop; when Ollama and `GEMINI_API_KEY` are absent, HERMES and AEGIS use deterministic fallback drafting and deterministic hard security policies.
+3. **ARGUS**: Intentionally marked `NOT CONNECTED` in the Command Centre and blocked by AEGIS until the future File & Web Intelligence agent is implemented.
+4. **Gmail Send Scope**: Minimum scopes (`gmail.readonly`, `gmail.modify`) are requested at initial connect; `gmail.send` is requested separately only when the user clicks **Authorize Send**.
 
 ---
 

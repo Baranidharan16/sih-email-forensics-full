@@ -171,6 +171,19 @@ async def _process_analysis(
     ai_reasoning = await get_reasoning_provider().generate_explanation(
         email=email_meta, ml=ml_result, nlp=nlp_result, forensics=forensics_result, risk=risk_result,
     )
+    if source in ("UPLOAD", "PASTED_TEXT"):
+        try:
+            from app.aegis.collaboration import run_agent_collaboration
+            await run_agent_collaboration(
+                db=db,
+                user_id=current_user.id,
+                email_id=inv.case_id,
+                raw_bytes=raw,
+                investigation_id=inv.id,
+                source=source,
+            )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("Direct upload collaboration note: %s", type(exc).__name__)
     return EmailAnalysisResponse(
         analysis_id=inv.id, email=email_meta, ml=ml_result, nlp=nlp_result,
         forensics=forensics_result, risk=risk_result, ai_reasoning=ai_reasoning,

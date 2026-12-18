@@ -43,13 +43,14 @@ GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth"
 GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token"
 GMAIL_API_BASE = "https://gmail.googleapis.com/gmail/v1/users/me"
 
-# OAuth scopes — gmail.readonly REQUIRED for inbox forensic access
+# OAuth scopes — minimum required for inbox forensics (send permission requested separately)
 SCOPES = [
     "https://www.googleapis.com/auth/userinfo.email",
     "https://www.googleapis.com/auth/userinfo.profile",
     "https://www.googleapis.com/auth/gmail.readonly",
     "https://www.googleapis.com/auth/gmail.modify",
 ]
+SEND_SCOPE = "https://www.googleapis.com/auth/gmail.send"
 
 
 def _get_client_id() -> str:
@@ -66,19 +67,24 @@ def _get_redirect_uri() -> str:
     ).strip()
 
 
-def build_authorization_url(state: str) -> str:
-    """Generates Google OAuth 2.0 authorization URL for the given state token."""
+def build_authorization_url(state: str, include_send: bool = False) -> str:
+    """Generates Google OAuth 2.0 authorization URL for the given state token.
+    Uses minimum required scopes by default; adds gmail.send only when explicitly authorized.
+    """
     client_id = _get_client_id()
     if not client_id:
         raise ValueError(
             "GOOGLE_CLIENT_ID is not configured. "
             "Set it in backend/.env to enable Gmail OAuth."
         )
+    requested_scopes = list(SCOPES)
+    if include_send and SEND_SCOPE not in requested_scopes:
+        requested_scopes.append(SEND_SCOPE)
     params = {
         "client_id": client_id,
         "redirect_uri": _get_redirect_uri(),
         "response_type": "code",
-        "scope": " ".join(SCOPES),
+        "scope": " ".join(requested_scopes),
         "access_type": "offline",
         "include_granted_scopes": "true",
         "prompt": "consent",
@@ -512,6 +518,84 @@ class UserGmailSession:
                 "action": "Message restored to INBOX; removed from Quarantine.",
             }
 
+    async def send_reply(
+        self,
+        to_address: str,
+        subject: str,
+        body_text: str,
+        thread_id: Optional[str] = None,
+        in_reply_to: Optional[str] = None,
+    ) -> Dict[str, Any]:
+        """Sends an authorized reply within the original Gmail thread."""
+        from email.message import EmailMessage
+
+        msg = EmailMessage()
+        msg["To"] = to_address
+        if self.user_email:
+            msg["From"] = self.user_email
+        msg["Subject"] = subject if subject.lower().startswith("re:") else f"Re: {subject}"
+        if in_reply_to:
+            msg["In-Reply-To"] = in_reply_to
+            msg["References"] = in_reply_to
+        msg.set_content(body_text)
+
+        raw_b64 = base64.urlsafe_b64encode(bytes(msg)).decode("ascii")
+        payload: Dict[str, Any] = {"raw": raw_b64}
+        if thread_id:
+            payload["threadId"] = thread_id
+
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            resp = await client.post(
+                f"{GMAIL_API_BASE}/messages/send",
+                headers={**self._headers, "Content-Type": "application/json"},
+                json=payload,
+            )
+        if resp.status_code == 403:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Gmail send permission (gmail.send) has not been authorized yet. Authorize sending in MailShield first.",
+            )
+        if resp.status_code == 401:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Gmail access token expired or revoked. Please reconnect Gmail.",
+            )
+        if resp.status_code not in (200, 201):
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail=f"Gmail send failed: {explain_google_error(resp)}",
+            )
+        data = resp.json()
+        return {
+            "status": "SENT",
+            "message_id": data.get("id", ""),
+            "thread_id": data.get("threadId", thread_id or ""),
+        }
+
+    async def get_thread_summary(self, thread_id: str, max_messages: int = 5) -> List[Dict[str, str]]:
+        """Fetches recent message headers/snippets from a Gmail thread."""
+        if not thread_id:
+            return []
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(
+                f"{GMAIL_API_BASE}/threads/{thread_id}",
+                headers=self._headers,
+                params={"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]},
+            )
+        if resp.status_code != 200:
+            return []
+        out = []
+        for m in resp.json().get("messages", [])[-max_messages:]:
+            h = {hdr["name"].lower(): hdr["value"] for hdr in m.get("payload", {}).get("headers", [])}
+            out.append({
+                "id": m.get("id", ""),
+                "from": h.get("from", ""),
+                "subject": h.get("subject", ""),
+                "date": h.get("date", ""),
+                "snippet": m.get("snippet", ""),
+            })
+        return out
+
 
 def load_user_gmail_session(user_id: str, db: Session) -> Optional[UserGmailSession]:
     """
@@ -631,7 +715,8 @@ async def save_user_gmail_tokens(
         account.google_account_email = google_email or account.google_account_email or account.google_email
         account.google_email = google_email or account.google_email
         account.provider = "google"
-        account.granted_scopes = " ".join(SCOPES)
+        granted = (tokens.get("scope") or "").strip()
+        account.granted_scopes = granted or account.granted_scopes or " ".join(SCOPES)
         account.is_active = True
         account.updated_at = datetime.now(timezone.utc)
     else:
@@ -644,7 +729,7 @@ async def save_user_gmail_tokens(
             encrypted_refresh_token=encrypt_token(refresh_token) if refresh_token else "",
             token_expiry=expiry_epoch,
             token_expiry_epoch=expiry_epoch,
-            granted_scopes=" ".join(SCOPES),
+            granted_scopes=(tokens.get("scope") or "").strip() or " ".join(SCOPES),
             is_active=True,
         )
         db.add(account)

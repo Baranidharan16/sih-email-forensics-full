@@ -1,0 +1,51 @@
+{
+  "name": "HERMES — MailShield Integrated Webhook Adapter",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "hermes-mailshield-analyze",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "ms-hermes-webhook-01",
+      "name": "MailShield Analyze Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const b = ($json.body && typeof $json.body === 'object') ? $json.body : $json;\nreturn [{ json: { cfg: { owner_name: 'Barani Dharan B', owner_email: 'barani.synthetic@example.test', auto_send_enabled: false, live_send_enabled: false, guardian_required: true }, run_id: 'ms-' + Date.now().toString(36), run_mode: 'protected', source: b.source || 'mailshield_web', started_at: Date.now(), email: { message_id: b.message_id || ('msg-' + Date.now()), thread_id: b.thread_id || '', sender: String(b.sender || '').toLowerCase(), sender_name: b.sender_name || '', reply_to: b.reply_to || '', to: b.to || 'barani.synthetic@example.test', subject: String(b.subject || ''), body: String(b.body || ''), timestamp: b.timestamp || new Date().toISOString() }, lab: null, request_id: 'ms:' + (b.message_id || Date.now()) } }];"
+      },
+      "id": "ms-hermes-normalize-02",
+      "name": "Normalize Single Email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ $json }}",
+        "options": { "responseCode": 200 }
+      },
+      "id": "ms-hermes-respond-03",
+      "name": "Respond to MailShield",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.5,
+      "position": [480, 0]
+    }
+  ],
+  "connections": {
+    "MailShield Analyze Webhook": {
+      "main": [[{ "node": "Normalize Single Email", "type": "main", "index": 0 }]]
+    },
+    "Normalize Single Email": {
+      "main": [[{ "node": "Respond to MailShield", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" }
+}

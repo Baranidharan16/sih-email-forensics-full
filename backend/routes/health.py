@@ -72,7 +72,12 @@ async def model_status():
 
     gemini_status = "CONNECTED" if has_gemini else "UNAVAILABLE"
     sarvam_status = "CONNECTED" if has_sarvam else "UNAVAILABLE"
-    ollama_status = "CONNECTED" if reasoning_type == "ollama" else "NOT CONFIGURED"
+    try:
+        from app.aegis.llm_client import probe_ollama
+        ollama_probe = probe_ollama()
+        ollama_status = "CONNECTED" if ollama_probe.get("reachable") else "UNAVAILABLE"
+    except Exception:
+        ollama_status = "CONNECTED" if reasoning_type == "ollama" else "NOT CONFIGURED"
 
     from app.ml.structured_model import get_structured_model
     from app.ml.text_model import get_text_model

@@ -1,14 +1,11 @@
 """
-MAILSHIELD — Autonomous AI Agent Subsystem (Foundation / Placeholder)
+MAILSHIELD AEGIS — Multi-Agent Security & Automation Subsystem.
 
-Status: NOT CONFIGURED (Future Extension Layer)
-Note: This module provides clean abstract interfaces and workflow scaffolding
-for the future autonomous reasoning and orchestration layer.
-No autonomous actions (blocking, deletion, quarantine) are enabled in this version.
+Status: ACTIVE (SENTINEL + HERMES + AEGIS Guardian). ARGUS remains reserved.
 """
 from __future__ import annotations
 
-AUTONOMOUS_AGENT_STATUS = "NOT CONFIGURED"
-AUTONOMOUS_AGENT_ACTIVE = False
+AUTONOMOUS_AGENT_STATUS = "ACTIVE"
+AUTONOMOUS_AGENT_ACTIVE = True
 
 __all__ = ["AUTONOMOUS_AGENT_STATUS", "AUTONOMOUS_AGENT_ACTIVE"]

@@ -11,6 +11,7 @@ import { CampaignsPage } from "./pages/CampaignsPage";
 import { PerformancePage } from "./pages/PerformancePage";
 import { PrivacyPage } from "./pages/PrivacyPage";
 import SOCConfigPage from "./pages/SOCConfigPage";
+import AttackLabPage from "./pages/AttackLabPage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import ProfilePage from "./pages/ProfilePage";
@@ -52,6 +53,7 @@ export default function App() {
                 <Route path="/soc" element={<AlertsPage />} />
                 <Route path="/soc/config" element={<SOCConfigPage />} />
                 <Route path="/campaigns" element={<CampaignsPage />} />
+                <Route path="/attack-lab" element={<AttackLabPage />} />
 
                 {/* Evidence & Forensics */}
                 <Route path="/evidence" element={<EvidenceVaultPage />} />

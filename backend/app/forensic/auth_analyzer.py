@@ -70,7 +70,7 @@ def org_domain(domain):
     try:
         if _TLDX_ORG is None:
             import tldextract
-            _TLDX_ORG = tldextract.TLDExtract(suffix_list_urls=())
+            _TLDX_ORG = tldextract.TLDExtract(suffix_list_urls=(), cache_dir=False)
         ext = _TLDX_ORG(domain)
         if ext.domain and ext.suffix:
             return f"{ext.domain}.{ext.suffix}"

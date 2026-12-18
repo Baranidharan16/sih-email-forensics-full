@@ -771,6 +771,8 @@ export interface GmailStatusResponse {
   email: string;
   messages_total: number;
   quarantined_count: number;
+  send_authorized?: boolean;
+  granted_scopes?: string[];
   gmail_error?: string | null;
 }
 
@@ -779,8 +781,10 @@ export async function getGmailStatus(): Promise<GmailStatusResponse> {
   return data;
 }
 
-export async function getGmailAuthUrl(): Promise<{ authorization_url: string }> {
-  const { data } = await apiClient.get<{ authorization_url: string }>("/auth/google");
+export async function getGmailAuthUrl(includeSend: boolean = false): Promise<{ authorization_url: string }> {
+  const { data } = await apiClient.get<{ authorization_url: string }>("/auth/google", {
+    params: includeSend ? { include_send: true } : undefined,
+  });
   return data;
 }
 

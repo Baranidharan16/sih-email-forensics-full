@@ -139,6 +139,23 @@ class Settings(BaseSettings):
     # --- Heavy TensorFlow models (disable on small instances, e.g. Render free 512 MB) ---
     LOAD_ML_MODELS: bool = True
 
+    # --- Qwen / Ollama & Local LLM Configuration ---
+    OLLAMA_BASE_URL: str = "http://localhost:11434"
+    OLLAMA_MODEL: str = "qwen2.5:3b"
+    OLLAMA_TIMEOUT_SECONDS: int = 25
+
+    # --- Audio Deepfake Detection (waaaaaaheeeeeeeeeeeed/deepfake_audio_detection) ---
+    AUDIO_DEEPFAKE_ENABLED: bool = False
+    AUDIO_DEEPFAKE_MODEL: str = "waaaaaaheeeeeeeeeeeed/deepfake_audio_detection"
+    AUDIO_DEEPFAKE_SERVICE_URL: str = ""
+    AUDIO_DEEPFAKE_MAX_BYTES: int = 15 * 1024 * 1024
+    AUDIO_DEEPFAKE_TIMEOUT_SECONDS: int = 30
+    AUDIO_DEEPFAKE_MAX_CHUNKS: int = 6
+
+    # --- AEGIS Agent Firewall (PS 2.3) ---
+    AEGIS_ENABLED: bool = True
+    GMAIL_SEND_SCOPE: str = "https://www.googleapis.com/auth/gmail.send"
+
     # --- Real-time Gmail monitoring -------------------------------------------
     GMAIL_MONITOR_ENABLED: bool = True          # background poller on/off (server-wide)
     GMAIL_POLL_INTERVAL_SECONDS: int = 60

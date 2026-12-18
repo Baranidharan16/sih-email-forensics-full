@@ -103,6 +103,15 @@ async def lifespan(app: FastAPI):
     except Exception as e:
         logger.warning("Database initialization note: %s", e)
 
+    # Load Audio Deepfake model once at startup if enabled & deps installed
+    try:
+        from app.aegis.audio_deepfake import get_audio_deepfake_service
+        audio_svc = get_audio_deepfake_service()
+        if _gs().AUDIO_DEEPFAKE_ENABLED:
+            audio_svc.load_once()
+    except Exception as e:
+        logger.warning("Audio deepfake startup note: %s", e)
+
     # Real-time Gmail monitor + retention purge
     try:
         from services.email_monitor import start_monitor
@@ -184,6 +193,9 @@ app.include_router(assistant_router, dependencies=AUTH)    # paid AI APIs — no
 app.include_router(gmail_router)                           # per-route auth (OAuth callback is public)
 
 from app.api.v1 import investigations, alerts, blockchain, dashboard, timeline, cases, chat, sse, system, privacy  # noqa: E402
+from app.api.v1 import aegis as aegis_api  # noqa: E402
+from app.api.v1 import agents as agents_api  # noqa: E402
+from app.aegis import audio_deepfake as audio_deepfake_api  # noqa: E402
 
 app.include_router(investigations.router, prefix="/api/v1", dependencies=OWNER)
 app.include_router(alerts.router, prefix="/api/v1", dependencies=OWNER)
@@ -196,6 +208,9 @@ app.include_router(blockchain.router, prefix="/api", dependencies=AUTH)
 app.include_router(chat.router, prefix="/api/v1", dependencies=AUTH)
 app.include_router(system.router, prefix="/api/v1", dependencies=AUTH)
 app.include_router(privacy.router, prefix="/api/v1", dependencies=AUTH)
+app.include_router(aegis_api.router, prefix="/api/v1", dependencies=AUTH)
+app.include_router(agents_api.router, prefix="/api", dependencies=AUTH)
+app.include_router(audio_deepfake_api.router, prefix="/api/v1", dependencies=AUTH)
 
 # Isolated sandbox → AI-security / GRC / VAPT → threat report → ledger → SOC alarms
 from app.api.v1 import advanced  # noqa: E402

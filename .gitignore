@@ -12,6 +12,7 @@ ENV/
 # Backend runtime artifacts & databases
 backend/forensics.db
 backend/storage/
+storage/
 *.db
 *.sqlite
 *.sqlite3
