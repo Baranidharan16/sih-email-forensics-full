@@ -419,6 +419,30 @@ def analyze_with_sentinel(
     else:
         report_id = f"sim-{email_id}"
 
+    verified_evidence: List[str] = [
+        f"SPF={auth.spf.result}, DKIM={auth.dkim.result}, DMARC={auth.dmarc.result}",
+        f"ML/NLP pipeline: structured={'loaded' if ml_available else 'fallback'}, text={'loaded' if text_available else 'fallback'}",
+    ]
+    if lookalikes:
+        verified_evidence.append(f"Lookalike domain(s): {', '.join(d.domain for d in lookalikes[:3])}")
+    if risky_urls:
+        verified_evidence.append(f"Flagged URL host(s): {', '.join(u.hostname for u in risky_urls[:3])}")
+
+    suspected_threats: List[Dict[str, Any]] = [
+        {"category": i["category"], "severity": i["severity"], "detail": i["detail"], "evidence": i.get("evidence", "")}
+        for i in indicators
+    ]
+
+    analysis_limitations: List[str] = []
+    if not (ml_available and text_available):
+        analysis_limitations.append("One or more Keras/scikit-learn models were unavailable; deterministic heuristics carried higher weight.")
+    if not audio_parts:
+        analysis_limitations.append("No audio attachments present in this message.")
+    elif any(a.get("status") != "COMPLETED" for a in audio_results):
+        analysis_limitations.append("Audio deepfake model was unavailable or incomplete; audio authenticity remains unverified.")
+    if not settings.GEMINI_API_KEY:
+        analysis_limitations.append("Cloud LLM explanation disabled; deterministic forensic reasoning used.")
+
     return {
         "id": report_id,
         "email_id": email_id,
@@ -431,9 +455,13 @@ def analyze_with_sentinel(
         "uncertainty_note": uncertainty_note,
         "threat_explanation": explanation,
         "detected_indicators": indicators,
+        "verified_evidence": verified_evidence,
+        "suspected_threats": suspected_threats,
+        "analysis_limitations": analysis_limitations,
         "recommended_action": recommended_action,
         "audio_deepfake_results": audio_results,
         "prompt_injection_detected": prompt_injection_detected,
         "analysis_timestamp": analyzed_at.isoformat(),
         "agent_status": agent_status,
+        "read_only": True,
     }

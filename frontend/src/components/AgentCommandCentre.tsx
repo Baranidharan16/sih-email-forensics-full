@@ -31,6 +31,8 @@ import {
   approveHermesDraft,
   rejectHermesDraft,
   getAegisAuditLedger,
+  toggleAgentState,
+  testAgentSelfCheck,
   type CommandCentreData,
   type AgentSettings,
   type AgentTimelineItem,
@@ -238,6 +240,37 @@ export default function AgentCommandCentre({ onRefreshParent }: { onRefreshParen
     }
   }
 
+  async function handleToggleAgent(agentId: "HERMES" | "SENTINEL" | "ARGUS", enabled: boolean) {
+    setBusyId(`toggle-${agentId}`);
+    setFeedback(null);
+    try {
+      await toggleAgentState(agentId, enabled);
+      await loadAll(true);
+      setFeedback({ type: "ok", text: `${agentId} ${enabled ? "started" : "paused"}.` });
+    } catch (e) {
+      setFeedback({ type: "err", text: getApiErrorMessage(e, `Failed to toggle ${agentId}.`) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
+  async function handleTestAgent(agentId: "HERMES" | "SENTINEL" | "ARGUS" | "AEGIS") {
+    setBusyId(`test-${agentId}`);
+    setFeedback(null);
+    try {
+      const res = await testAgentSelfCheck(agentId);
+      await loadAll(true);
+      setFeedback({
+        type: "ok",
+        text: `${agentId} self-test completed (${res.decision || res.result?.security_decision || res.result?.verdict || res.result?.status || "OK"}).`,
+      });
+    } catch (e) {
+      setFeedback({ type: "err", text: getApiErrorMessage(e, `Failed to test ${agentId}.`) });
+    } finally {
+      setBusyId(null);
+    }
+  }
+
   const pendingDraftsCount = drafts.filter((d) => d.status === "AWAITING_APPROVAL").length;
 
   return (
@@ -304,7 +337,10 @@ export default function AgentCommandCentre({ onRefreshParent }: { onRefreshParen
               </strong>
             </span>
             <span className="px-2 py-0.5 rounded bg-black/20 border border-white/10">
-              n8n Dependency: <strong className="text-phosphor-400">NONE (Native Python)</strong>
+              n8n Integration:{" "}
+              <strong className={cc.hermes.n8n_configured || cc.argus.connected ? "text-phosphor-400" : "text-amber-signal"}>
+                {cc.hermes.n8n_configured || cc.argus.connected ? "HYBRID (n8n + Local Guard)" : "LOCAL DETERMINISTIC POLICY"}
+              </strong>
             </span>
           </div>
         )}
@@ -351,12 +387,44 @@ export default function AgentCommandCentre({ onRefreshParent }: { onRefreshParen
           </div>
 
           <div className="space-y-1.5 text-xs font-data">
-            <div className="flex justify-between"><span className="text-lab-400">Connection</span><span className="font-semibold text-lab-100">{cc?.hermes.connection_status ?? "—"}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Emails Read</span><span className="font-bold text-lab-100">{cc?.hermes.emails_read ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Searches Performed</span><span className="font-bold text-lab-100">{cc?.hermes.searches_performed ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Replies Generated</span><span className="font-bold text-lab-100">{cc?.hermes.replies_generated ?? 0}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Mailbox / n8n</span><span className="font-semibold text-lab-100">{cc?.hermes.connection_status ?? "—"} · {cc?.hermes.n8n_configured ? "n8n" : "Local"}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Emails Read / Searches</span><span className="font-bold text-lab-100">{cc?.hermes.emails_read ?? 0} / {cc?.hermes.searches_performed ?? 0}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Replies Generated / Sent</span><span className="font-bold text-lab-100">{cc?.hermes.replies_generated ?? 0} / <span className="text-phosphor-400">{cc?.hermes.authorized_replies_sent ?? 0}</span></span></div>
             <div className="flex justify-between"><span className="text-lab-400">Awaiting Approval</span><span className="font-bold text-amber-signal">{cc?.hermes.replies_awaiting_approval ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Authorized Sent</span><span className="font-bold text-phosphor-400">{cc?.hermes.authorized_replies_sent ?? 0}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Actions Blocked</span><span className="font-bold text-crimson-glow">{cc?.hermes.actions_blocked ?? 0}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Last Execution</span><span className="text-[10px] text-lab-300">{fmtTime(cc?.hermes.last_execution_at ?? null)}</span></div>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06] text-[11px]">
+            <button
+              type="button"
+              disabled={busyId === "toggle-HERMES"}
+              onClick={() => handleToggleAgent("HERMES", !(cc?.hermes.enabled ?? true))}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              {cc?.hermes.enabled ? "Pause" : "Start"}
+            </button>
+            <button
+              type="button"
+              disabled={busyId === "test-HERMES"}
+              onClick={() => handleTestAgent("HERMES")}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              {busyId === "test-HERMES" ? "Testing…" : "Test"}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/automation-studio")}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              Configure
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/approvals")}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              Approvals
+            </button>
           </div>
         </div>
 
@@ -389,9 +457,33 @@ export default function AgentCommandCentre({ onRefreshParent }: { onRefreshParen
             <div className="flex justify-between"><span className="text-lab-400">Emails Analyzed</span><span className="font-bold text-lab-100">{cc?.sentinel.emails_analyzed ?? 0}</span></div>
             <div className="flex justify-between"><span className="text-lab-400">Safe / Suspicious / Dangerous</span><span className="font-bold text-lab-100">{cc?.sentinel.safe_emails ?? 0} / {cc?.sentinel.suspicious_emails ?? 0} / <span className="text-crimson-glow">{cc?.sentinel.dangerous_emails ?? 0}</span></span></div>
             <div className="flex justify-between"><span className="text-lab-400">Phishing Detections</span><span className="font-bold text-crimson-glow">{cc?.sentinel.phishing_detections ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Audio Analyzed</span><span className="font-bold text-lab-100">{cc?.sentinel.audio_attachments_analyzed ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Audio Deepfakes Flagged</span><span className="font-bold text-crimson-glow">{cc?.sentinel.audio_deepfakes_flagged ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Audio Model</span><span className="text-[10px] text-lab-300">{cc?.runtime.audio_deepfake.status?.toUpperCase() ?? "—"}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Audio / Deepfakes</span><span className="font-bold text-lab-100">{cc?.sentinel.audio_attachments_analyzed ?? 0} / <span className="text-crimson-glow">{cc?.sentinel.audio_deepfakes_flagged ?? 0}</span></span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Last Execution</span><span className="text-[10px] text-lab-300">{fmtTime(cc?.sentinel.last_execution_at ?? null)}</span></div>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06] text-[11px]">
+            <button
+              type="button"
+              disabled={busyId === "toggle-SENTINEL"}
+              onClick={() => handleToggleAgent("SENTINEL", !(cc?.sentinel.enabled ?? true))}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              {cc?.sentinel.enabled ? "Pause" : "Start"}
+            </button>
+            <button
+              type="button"
+              disabled={busyId === "test-SENTINEL"}
+              onClick={() => handleTestAgent("SENTINEL")}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              {busyId === "test-SENTINEL" ? "Testing…" : "Test"}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/threat-intelligence")}
+              className="btn-glass-secondary py-1 px-2 justify-center col-span-2"
+            >
+              View Security Reports
+            </button>
           </div>
         </div>
 
@@ -411,57 +503,93 @@ export default function AgentCommandCentre({ onRefreshParent }: { onRefreshParen
               className={`status-pill ${
                 argusStatus?.connection_status === "CONNECTED"
                   ? "bg-phosphor-500/15 text-phosphor-400 border border-phosphor-500/30"
-                  : argusStatus?.connection_status === "LOCAL_FALLBACK"
-                  ? "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
-                  : "bg-white/5 text-lab-400 border border-white/10"
+                  : "bg-cyan-500/15 text-cyan-300 border border-cyan-500/30"
               }`}
             >
-              {argusStatus?.connection_status === "CONNECTED"
-                ? "CONNECTED"
-                : argusStatus?.connection_status === "LOCAL_FALLBACK"
-                ? "ACTIVE (LOCAL)"
-                : cc?.argus.status ?? "ACTIVE"}
+              {argusStatus?.connection_status === "CONNECTED" ? "CONNECTED" : "LOCAL GUARD"}
             </span>
           </div>
 
-          <p className="text-xs text-lab-400 leading-relaxed">
-            {argusStatus?.n8n_configured
-              ? "Connected to n8n ARGUS webhook with AEGIS SSRF & prompt-injection pre-execution guard."
-              : "Active via local AEGIS heuristic & SSRF guard (set ARGUS_WEBHOOK_URL to route via n8n Cloud)."}
-          </p>
-          <button
-            type="button"
-            onClick={() => setTab("argus")}
-            className="w-full py-1.5 rounded-lg bg-cyan-500/15 border border-cyan-500/30 text-cyan-300 text-xs font-semibold hover:bg-cyan-500/25 transition cursor-pointer"
-          >
-            Open ARGUS File & Web Console
-          </button>
+          <div className="space-y-1.5 text-xs font-data">
+            <div className="flex justify-between"><span className="text-lab-400">n8n Webhook</span><span className="font-semibold text-lab-100">{cc?.argus.connected ? "CONNECTED" : "NOT CONNECTED"}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Scans Completed</span><span className="font-bold text-lab-100">{cc?.argus.scans_completed ?? 0}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Threats / Blocked</span><span className="font-bold text-crimson-glow">{cc?.argus.threats_detected ?? 0} / {cc?.argus.actions_blocked ?? 0}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Last Execution</span><span className="text-[10px] text-lab-300">{fmtTime(cc?.argus.last_execution_at ?? null)}</span></div>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06] text-[11px]">
+            <button
+              type="button"
+              disabled={busyId === "toggle-ARGUS"}
+              onClick={() => handleToggleAgent("ARGUS", !(cc?.argus.enabled ?? true))}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              {cc?.argus.enabled !== false ? "Pause" : "Start"}
+            </button>
+            <button
+              type="button"
+              disabled={busyId === "test-ARGUS"}
+              onClick={() => handleTestAgent("ARGUS")}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              {busyId === "test-ARGUS" ? "Testing…" : "Test"}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/file-web-firewall")}
+              className="btn-glass-secondary py-1 px-2 justify-center col-span-2"
+            >
+              Open Firewall Page
+            </button>
+          </div>
         </div>
 
         {/* 4. AEGIS */}
         <div className="glass-card p-5 space-y-3">
           <div className="flex items-start justify-between gap-2">
             <div className="flex items-center gap-2.5">
-              <div className="w-9 h-9 rounded-lg bg-phosphor-500/15 border border-phosphor-500/30 flex items-center justify-center text-phosphor-400">
+              <div className="w-9 h-9 rounded-lg bg-amber-signal/15 border border-amber-signal/30 flex items-center justify-center text-amber-signal">
                 <ShieldCheck className="h-4 w-4" />
               </div>
               <div>
                 <div className="text-sm font-bold text-white">AEGIS</div>
-                <div className="text-[11px] text-lab-400">Master Guardian</div>
+                <div className="text-[11px] text-lab-400">Security Guardian</div>
               </div>
             </div>
-            <span className="status-pill bg-phosphor-500/15 text-phosphor-400 border border-phosphor-500/30">
-              {cc?.aegis.status ?? "ENFORCING"}
+            <span className="status-pill bg-amber-signal/15 text-amber-signal border border-amber-signal/30">
+              {cc?.aegis.guardian_connected ? "CONNECTED" : "UNDER DEV"}
             </span>
           </div>
 
           <div className="space-y-1.5 text-xs font-data">
+            <div className="flex justify-between"><span className="text-lab-400">Guardian Workflow</span><span className="font-semibold text-amber-signal">{cc?.aegis.guardian_workflow_status ?? "UNDER_DEVELOPMENT"}</span></div>
             <div className="flex justify-between"><span className="text-lab-400">Actions Monitored</span><span className="font-bold text-lab-100">{cc?.aegis.actions_monitored ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Allowed Actions</span><span className="font-bold text-phosphor-400">{cc?.aegis.allowed_actions ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Blocked Actions</span><span className="font-bold text-crimson-glow">{cc?.aegis.blocked_actions ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Human Approvals</span><span className="font-bold text-amber-signal">{cc?.aegis.human_approval_requests ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Prompt Injections</span><span className="font-bold text-crimson-glow">{cc?.aegis.prompt_injection_alerts ?? 0}</span></div>
-            <div className="flex justify-between"><span className="text-lab-400">Policy Violations</span><span className="font-bold text-crimson-glow">{cc?.aegis.policy_violations ?? 0}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Allowed / Blocked</span><span className="font-bold text-phosphor-400">{cc?.aegis.allowed_actions ?? 0} / <span className="text-crimson-glow">{cc?.aegis.blocked_actions ?? 0}</span></span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Pending Approvals</span><span className="font-bold text-amber-signal">{cc?.aegis.human_approval_requests ?? 0}</span></div>
+            <div className="flex justify-between"><span className="text-lab-400">Last Execution</span><span className="text-[10px] text-lab-300">{fmtTime(cc?.aegis.last_execution_at ?? null)}</span></div>
+          </div>
+          <div className="grid grid-cols-2 gap-1.5 pt-2 border-t border-white/[0.06] text-[11px]">
+            <button
+              type="button"
+              disabled={busyId === "test-AEGIS"}
+              onClick={() => handleTestAgent("AEGIS")}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              {busyId === "test-AEGIS" ? "Testing…" : "Test Policy"}
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/agent-permissions")}
+              className="btn-glass-secondary py-1 px-2 justify-center"
+            >
+              Permissions
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate("/forensic-logs")}
+              className="btn-glass-secondary py-1 px-2 justify-center col-span-2"
+            >
+              View Audit &amp; Incidents
+            </button>
           </div>
         </div>
       </div>

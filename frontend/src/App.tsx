@@ -14,6 +14,14 @@ import { PrivacyPage } from "./pages/PrivacyPage";
 import ImageForensicsPage from "./pages/ImageForensicsPage";
 import SOCConfigPage from "./pages/SOCConfigPage";
 import AttackLabPage from "./pages/AttackLabPage";
+import CommandCentrePage from "./pages/CommandCentrePage";
+import AutomationStudioPage from "./pages/AutomationStudioPage";
+import SmartInboxPage from "./pages/SmartInboxPage";
+import FileWebFirewallPage from "./pages/FileWebFirewallPage";
+import ThreatIntelligencePage from "./pages/ThreatIntelligencePage";
+import HumanApprovalCentrePage from "./pages/HumanApprovalCentrePage";
+import AgentPermissionsPage from "./pages/AgentPermissionsPage";
+import ForensicActivityLogsPage from "./pages/ForensicActivityLogsPage";
 import LoginPage from "./pages/LoginPage";
 import RegisterPage from "./pages/RegisterPage";
 import ProfilePage from "./pages/ProfilePage";
@@ -55,6 +63,14 @@ export default function App() {
                 <Route path="/soc" element={<AlertsPage />} />
                 <Route path="/soc/config" element={<SOCConfigPage />} />
                 <Route path="/agents" element={<AgentFirewall />} />
+                <Route path="/command-centre" element={<CommandCentrePage />} />
+                <Route path="/automation-studio" element={<AutomationStudioPage />} />
+                <Route path="/smart-inbox" element={<SmartInboxPage />} />
+                <Route path="/file-web-firewall" element={<FileWebFirewallPage />} />
+                <Route path="/threat-intelligence" element={<ThreatIntelligencePage />} />
+                <Route path="/approvals" element={<HumanApprovalCentrePage />} />
+                <Route path="/agent-permissions" element={<AgentPermissionsPage />} />
+                <Route path="/forensic-logs" element={<ForensicActivityLogsPage />} />
                 <Route path="/campaigns" element={<CampaignsPage />} />
                 <Route path="/attack-lab" element={<AttackLabPage />} />
 

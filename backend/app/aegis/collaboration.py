@@ -94,67 +94,74 @@ async def run_agent_collaboration(
 
     # Automatic ARGUS scan for URLs and attachments inside the email
     argus_reports: List[Dict[str, Any]] = []
-    try:
-        msg = BytesParser(policy=policy.default).parsebytes(raw_bytes)
-        body_parts: List[str] = []
-        attachments: List[tuple[str, str, bytes]] = []
-        if msg.is_multipart():
-            for part in msg.walk():
-                disp = part.get_content_disposition()
-                ctype = part.get_content_type()
-                if disp == "attachment" or part.get_filename():
-                    fname = part.get_filename() or "attachment.bin"
-                    payload = part.get_payload(decode=True) or b""
-                    if payload:
-                        attachments.append((fname, ctype, payload))
-                elif ctype in ("text/plain", "text/html"):
-                    try:
-                        body_parts.append(part.get_content())
-                    except Exception:
-                        pass
-        else:
-            try:
-                body_parts.append(msg.get_content())
-            except Exception:
-                pass
+    if getattr(settings, "argus_enabled", True):
+        try:
+            msg = BytesParser(policy=policy.default).parsebytes(raw_bytes)
+            body_parts: List[str] = []
+            attachments: List[tuple[str, str, bytes]] = []
+            if msg.is_multipart():
+                for part in msg.walk():
+                    disp = part.get_content_disposition()
+                    ctype = part.get_content_type()
+                    if disp == "attachment" or part.get_filename():
+                        fname = part.get_filename() or "attachment.bin"
+                        payload = part.get_payload(decode=True) or b""
+                        if payload:
+                            attachments.append((fname, ctype, payload))
+                    elif ctype in ("text/plain", "text/html"):
+                        try:
+                            body_parts.append(part.get_content())
+                        except Exception:
+                            pass
+            else:
+                try:
+                    body_parts.append(msg.get_content())
+                except Exception:
+                    pass
 
-        urls = list(dict.fromkeys(re.findall(r"https?://[^\s<>\"')]+", "\n".join(str(p) for p in body_parts))))[:3]
-        for url in urls:
-            argus_reports.append(
-                await run_argus_analysis(
-                    input_type="url",
-                    user_intent="Automatic email URL inspection",
-                    agent_id="ARGUS",
-                    target_url=url,
-                    source=source,
+            urls = list(dict.fromkeys(re.findall(r"https?://[^\s<>\"')]+", "\n".join(str(p) for p in body_parts))))[:3]
+            for url in urls:
+                argus_reports.append(
+                    await run_argus_analysis(
+                        input_type="url",
+                        user_intent="Automatic email URL inspection",
+                        agent_id="ARGUS",
+                        target_url=url,
+                        source=source,
+                        db=db,
+                        user_id=user_id,
+                        email_id=email_id,
+                    )
                 )
-            )
-        for fname, ctype, payload in attachments[:3]:
-            argus_reports.append(
-                await run_argus_analysis(
-                    input_type="file",
-                    user_intent="Automatic email attachment inspection",
-                    agent_id="ARGUS",
-                    file_name=fname,
-                    file_bytes=payload,
-                    mime_type=ctype,
-                    source=source,
+            for fname, ctype, payload in attachments[:3]:
+                argus_reports.append(
+                    await run_argus_analysis(
+                        input_type="file",
+                        user_intent="Automatic email attachment inspection",
+                        agent_id="ARGUS",
+                        file_name=fname,
+                        file_bytes=payload,
+                        mime_type=ctype,
+                        source=source,
+                        db=db,
+                        user_id=user_id,
+                        email_id=email_id,
+                    )
                 )
-            )
-        if argus_reports:
-            high_risk = any(r.get("security_decision") in ("BLOCK", "REVIEW") for r in argus_reports)
-            emit_timeline_event(
-                db,
-                user_id=user_id,
-                agent="ARGUS",
-                event_type="ARGUS_AUTO_SCAN",
-                severity="WARN" if high_risk else "INFO",
-                title=f"ARGUS scanned {len(urls)} URL(s) and {len(attachments[:3])} attachment(s)",
-                detail=", ".join(f"{r.get('input_type')}:{r.get('security_decision')}" for r in argus_reports),
-                metadata={"email_id": email_id, "count": len(argus_reports)},
-            )
-    except Exception as exc:  # noqa: BLE001
-        logger.warning("ARGUS automatic scan note: %s", exc)
+            if argus_reports:
+                high_risk = any(r.get("security_decision") in ("BLOCK", "REVIEW") for r in argus_reports)
+                emit_timeline_event(
+                    db,
+                    user_id=user_id,
+                    agent="ARGUS",
+                    event_type="ARGUS_AUTO_SCAN",
+                    severity="WARN" if high_risk else "INFO",
+                    title=f"ARGUS scanned {len(urls)} URL(s) and {len(attachments[:3])} attachment(s)",
+                    detail=", ".join(f"{r.get('input_type')}:{r.get('security_decision')}" for r in argus_reports),
+                    metadata={"email_id": email_id, "count": len(argus_reports)},
+                )
+        except Exception as exc:  # noqa: BLE001
+            logger.warning("ARGUS automatic scan note: %s", exc)
 
     if investigation_id:
         try:

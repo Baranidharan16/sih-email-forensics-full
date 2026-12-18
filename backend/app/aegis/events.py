@@ -18,6 +18,7 @@ def get_or_create_agent_settings(db: Session, user_id: str) -> AgentSettings:
             user_id=user_id,
             sentinel_enabled=True,
             hermes_enabled=True,
+            argus_enabled=True,
             auto_reply_enabled=False,
             trusted_senders=[],
             approved_reply_categories=list(DEFAULT_APPROVED_CATEGORIES),

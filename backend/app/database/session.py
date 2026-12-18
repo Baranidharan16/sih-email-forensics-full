@@ -97,6 +97,17 @@ def get_db():
         db.close()
 
 
+def _add_missing_columns(inspector, existing_tables: set[str], table_name: str, cols: list[tuple[str, str]], db_log) -> None:
+    if table_name not in existing_tables:
+        return
+    existing_cols = {c["name"] for c in inspector.get_columns(table_name)}
+    for col_name, col_ddl in cols:
+        if col_name not in existing_cols:
+            with engine.begin() as conn:
+                conn.execute(sqlalchemy.text(f"ALTER TABLE {table_name} ADD COLUMN {col_name} {col_ddl}"))
+            db_log.info("Added column %s.%s via migration.", table_name, col_name)
+
+
 def init_db() -> None:
     """Create all tables if they do not already exist. Called on app startup."""
     # Import models so they are registered on Base.metadata before create_all
@@ -136,6 +147,28 @@ def init_db() -> None:
                 with engine.begin() as conn:
                     conn.execute(sqlalchemy.text("ALTER TABLE investigations ADD COLUMN user_id VARCHAR(36)"))
                 db_log.info("Added user_id column to investigations table.")
+
+        # Safe additive migrations for upgraded AEGIS tables
+        _add_missing_columns(
+            inspector,
+            existing_tables,
+            "aegis_agent_settings",
+            [("argus_enabled", "BOOLEAN NOT NULL DEFAULT TRUE")],
+            db_log,
+        )
+        _add_missing_columns(
+            inspector,
+            existing_tables,
+            "hermes_drafts",
+            [
+                ("rule_id", "VARCHAR(36)"),
+                ("rule_name", "VARCHAR(128)"),
+                ("approval_reason", "TEXT"),
+                ("passport_id", "VARCHAR(96)"),
+                ("expires_at", "TIMESTAMP"),
+            ],
+            db_log,
+        )
 
         # Normalise stored e-mails so the unique index is effectively case-insensitive.
         if "users" in existing_tables:

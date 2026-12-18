@@ -18,15 +18,23 @@ from __future__ import annotations
 
 import logging
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from email.utils import parseaddr
 from typing import Any, Dict, List, Optional
 
 from sqlalchemy.orm import Session
 
+from app.aegis.aegis_gateway import (
+    authorize_action,
+    consume_passport,
+    get_aegis_guardian_connection_status,
+    revoke_passport,
+)
+from app.aegis.automation import evaluate_rules_for_email
 from app.aegis.events import emit_timeline_event, get_or_create_agent_settings
 from app.aegis.guardian import AegisRequest, get_aegis_guardian
 from app.aegis.llm_client import generate_json_with_llm
+from app.aegis.n8n_client import call_hermes_webhook, is_hermes_configured
 from app.forensic.email_parser import parse_eml_bytes
 from app.models.aegis import HermesDraft
 from app.models.investigation import Investigation
@@ -152,10 +160,46 @@ class HermesAgent:
         if read_dec.decision == "BLOCK":
             return {"status": "BLOCKED_BY_AEGIS", "reply_needed": False, "skip_reason": "; ".join(read_dec.reasons)}
 
-        # 2. Classify whether response is needed
+        # 2. Classify whether response is needed + evaluate user-defined Automation Studio rules
         category, reply_needed, skip_reason = classify_email_category(
             sender_addr, subject, body, sentinel_report.get("verdict", "Safe")
         )
+        rule_eval = evaluate_rules_for_email(
+            db,
+            user_id,
+            sender_address=sender_addr,
+            sender_name=sender_name,
+            subject=subject,
+            body=body,
+            sentinel_verdict=sentinel_report.get("verdict", "Safe"),
+        )
+        matched_rule = rule_eval.get("primary_rule")
+        rule_id = matched_rule["id"] if matched_rule else None
+        rule_name = matched_rule["name"] if matched_rule else None
+        approval_reason = "Human approval required before sending external email."
+
+        if rule_eval.get("matched"):
+            eff_actions = set(rule_eval.get("effective_actions") or [])
+            eff_policy = rule_eval.get("approval_policy", "require_approval")
+            if "notify_user" in eff_actions and persist:
+                emit_timeline_event(
+                    db,
+                    user_id=user_id,
+                    agent="HERMES",
+                    event_type="RULE_NOTIFICATION",
+                    severity="WARN",
+                    title=f"Rule '{rule_name}' matched email from {sender_addr}",
+                    detail=f"Subject: {subject} | Verified contact: {bool(rule_eval.get('verified_contact'))}",
+                    metadata={"email_id": email_id, "rule_id": rule_id},
+                )
+            if "ignore_email" in eff_actions or eff_policy == "no_reply":
+                reply_needed = False
+                skip_reason = f"Ignored by automation rule '{rule_name}'."
+            elif "generate_reply" in eff_actions or "request_approval" in eff_actions:
+                reply_needed = True
+                approval_reason = f"Triggered by automation rule '{rule_name}' (policy: {eff_policy})."
+            if rule_eval.get("verified_contact"):
+                category = str(rule_eval["verified_contact"]["category"]).lower().replace(" ", "_")
 
         # Prevent replying if SENTINEL flagged Dangerous or Suspicious with prompt injection
         if sentinel_report.get("verdict") == "Dangerous" or sentinel_report.get("prompt_injection_detected"):
@@ -180,14 +224,35 @@ class HermesAgent:
                     aegis_decision="BLOCK",
                     aegis_reason=skip_reason,
                     model_engine="policy_gate",
+                    rule_id=rule_id,
+                    rule_name=rule_name,
+                    approval_reason=skip_reason,
                 )
                 db.add(draft)
                 db.commit()
                 db.refresh(draft)
-                return {"id": draft.id, "status": draft.status, "reply_needed": False, "skip_reason": skip_reason}
+                return {"id": draft.id, "status": draft.status, "reply_needed": False, "skip_reason": skip_reason, "rule_name": rule_name}
+
+        # Optional n8n HERMES workflow consultation when configured
+        n8n_hermes_note = None
+        if is_hermes_configured() and not is_simulation:
+            n8n_res = await call_hermes_webhook(
+                {
+                    "request_id": f"hermes-{email_id[:20]}",
+                    "message_id": email_id,
+                    "thread_id": thread_id or "",
+                    "sender": sender_addr,
+                    "sender_name": sender_name,
+                    "subject": subject,
+                    "body": body[:4000],
+                    "source": "mailshield_web",
+                }
+            )
+            if n8n_res.ok and n8n_res.data:
+                n8n_hermes_note = "n8n_hermes_consulted"
 
         summary, draft_body = _deterministic_summary_and_draft(sender_name, subject, body, category)
-        model_engine = "deterministic_fallback"
+        model_engine = "deterministic_fallback" if not n8n_hermes_note else "n8n_hermes+aegis"
 
         if reply_needed:
             # 3. AEGIS gate for DRAFT_REPLY
@@ -262,8 +327,8 @@ class HermesAgent:
                 aegis_reason = "; ".join(send_dec.reasons)
                 if send_dec.decision == "BLOCK":
                     status = "BLOCKED_BY_AEGIS"
-                elif send_dec.decision == "ALLOW" and settings.auto_reply_enabled and not is_simulation:
-                    # Only auto-send if Gmail send scope is actually granted
+                elif send_dec.decision == "ALLOW" and settings.auto_reply_enabled and not is_simulation and get_aegis_guardian_connection_status().get("protected_auto_send_allowed"):
+                    # Disabled while centralized AEGIS Guardian n8n workflow is under development
                     status = "AWAITING_APPROVAL"
                     try:
                         session = load_user_gmail_session(user_id, db)
@@ -311,6 +376,7 @@ class HermesAgent:
                 "model_engine": model_engine,
             }
 
+        expires_at = datetime.now(timezone.utc) + timedelta(hours=24) if status == "AWAITING_APPROVAL" else None
         row = HermesDraft(
             user_id=user_id,
             sentinel_report_id=sentinel_report.get("id"),
@@ -330,6 +396,10 @@ class HermesAgent:
             aegis_decision=aegis_decision,
             aegis_reason=aegis_reason,
             model_engine=model_engine,
+            rule_id=rule_id,
+            rule_name=rule_name,
+            approval_reason=approval_reason if status == "AWAITING_APPROVAL" else None,
+            expires_at=expires_at,
         )
         db.add(row)
         db.commit()
@@ -449,33 +519,61 @@ class HermesAgent:
         user_id: str,
         draft_id: str,
         edited_body: Optional[str] = None,
+        edited_recipient: Optional[str] = None,
     ) -> Dict[str, Any]:
-        """Executes an approved HERMES draft through AEGIS -> Gmail API within the original thread."""
+        """Executes an approved HERMES draft through AEGIS -> Single-use Passport -> Gmail API."""
         draft = db.query(HermesDraft).filter(HermesDraft.id == draft_id, HermesDraft.user_id == user_id).first()
         if not draft:
             raise ValueError("Draft not found")
 
+        if draft.status in ("SENT", "AUTO_SENT", "REJECTED", "EXPIRED"):
+            raise ValueError(f"Draft cannot be approved in current status: {draft.status}")
+
+        if draft.expires_at:
+            exp = draft.expires_at if draft.expires_at.tzinfo else draft.expires_at.replace(tzinfo=timezone.utc)
+            if exp < datetime.now(timezone.utc):
+                draft.status = "EXPIRED"
+                if draft.passport_id:
+                    revoke_passport(draft.passport_id, db=db, user_id=user_id)
+                db.commit()
+                raise ValueError("Approval request expired; re-evaluation required.")
+
+        target_recipient = (edited_recipient.strip() if edited_recipient is not None else (draft.recipient or draft.sender or "")).strip()
         body_to_send = (edited_body if edited_body is not None else (draft.edited_body or draft.draft_body or "")).strip()
         if not body_to_send:
             raise ValueError("Reply body cannot be empty")
+        if not target_recipient or "@" not in target_recipient:
+            raise ValueError("Valid recipient address is required")
+
+        # If user edited recipient or body, invalidate any previously issued passport and re-authorize
+        was_edited = (
+            (edited_body is not None and edited_body.strip() != (draft.draft_body or "").strip())
+            or (edited_recipient is not None and target_recipient.lower() != (draft.recipient or "").strip().lower())
+        )
+        if was_edited and draft.passport_id:
+            revoke_passport(draft.passport_id, db=db, user_id=user_id)
+            draft.passport_id = None
 
         if edited_body is not None:
             draft.edited_body = edited_body
+        if edited_recipient is not None:
+            draft.recipient = target_recipient[:512]
 
         settings = get_or_create_agent_settings(db, user_id)
         guardian = get_aegis_guardian()
+        send_args = {
+            "recipient": target_recipient,
+            "subject": draft.subject,
+            "body": body_to_send,
+            "thread_id": draft.thread_id,
+        }
         dec = guardian.evaluate(
             db,
             AegisRequest(
                 user_id=user_id,
                 agent_identity="HERMES",
                 requested_tool="send_email",
-                tool_arguments={
-                    "recipient": draft.recipient,
-                    "subject": draft.subject,
-                    "body": body_to_send,
-                    "thread_id": draft.thread_id,
-                },
+                tool_arguments=send_args,
                 user_intent="Send human-approved email reply in original thread",
                 email_id=draft.email_id,
                 investigation_id=draft.investigation_id,
@@ -496,6 +594,43 @@ class HermesAgent:
             db.commit()
             return {"status": draft.status, "decision": dec.decision, "reason": draft.aegis_reason}
 
+        # Issue and immediately revalidate + consume a single-use Agent Action Passport
+        passport_auth = authorize_action(
+            request_id=dec.request_id,
+            agent_id="HERMES",
+            tool="SEND_EMAIL",
+            arguments=send_args,
+            destination=target_recipient,
+            user_intent="Send human-approved email reply",
+            user_id=user_id,
+            permitted_scope="gmail.send:single_reply",
+            human_approved=True,
+            db=db,
+        )
+        if passport_auth["decision"] != "ALLOW" or not passport_auth.get("passport"):
+            draft.status = "BLOCKED_BY_AEGIS"
+            db.commit()
+            return {"status": draft.status, "decision": "BLOCK", "reason": "Failed Agent Action Passport issuance."}
+
+        p = passport_auth["passport"]
+        draft.passport_id = p["passport_id"]
+        ok_p, msg_p = consume_passport(
+            p["passport_id"],
+            p["signature"],
+            agent_id="HERMES",
+            tool="SEND_EMAIL",
+            arguments=send_args,
+            destination=target_recipient,
+            user_id=user_id,
+            permitted_scope="gmail.send:single_reply",
+            db=db,
+        )
+        if not ok_p:
+            draft.status = "BLOCKED_BY_AEGIS"
+            draft.aegis_reason = f"Passport verification failed: {msg_p}"
+            db.commit()
+            return {"status": draft.status, "decision": "BLOCK", "reason": draft.aegis_reason}
+
         session = load_user_gmail_session(user_id, db)
         if not session:
             draft.status = "APPROVED"
@@ -503,11 +638,12 @@ class HermesAgent:
             return {
                 "status": "APPROVED_GMAIL_NOT_CONNECTED",
                 "decision": dec.decision,
-                "message": "Draft approved by AEGIS, but Gmail is not currently connected.",
+                "passport_id": p["passport_id"],
+                "message": "Draft approved and single-use passport verified, but Gmail is not currently connected.",
             }
 
         sent_res = await session.send_reply(
-            to_address=draft.recipient or draft.sender or "",
+            to_address=target_recipient,
             subject=draft.subject or "(No Subject)",
             body_text=body_to_send,
             thread_id=draft.thread_id,
@@ -524,17 +660,51 @@ class HermesAgent:
             agent="HERMES",
             event_type="REPLY_EXECUTED",
             severity="SUCCESS",
-            title=f"Authorized reply sent to {draft.recipient}",
-            detail=f"Subject: {draft.subject} | Gmail ID: {draft.sent_message_id}",
-            metadata={"draft_id": draft.id, "sent_message_id": draft.sent_message_id},
+            title=f"Authorized reply sent to {target_recipient}",
+            detail=f"Subject: {draft.subject} | Gmail ID: {draft.sent_message_id} | Passport: {p['passport_id'][:14]}…",
+            metadata={"draft_id": draft.id, "sent_message_id": draft.sent_message_id, "passport_id": p["passport_id"]},
         )
         return {
             "status": "SENT",
             "draft_id": draft.id,
             "sent_message_id": draft.sent_message_id,
             "thread_id": sent_res.get("thread_id"),
+            "passport_id": p["passport_id"],
             "aegis_decision": dec.decision,
         }
+
+    def reject_draft(self, db: Session, user_id: str, draft_id: str, reason: str = "Rejected by human reviewer.") -> Dict[str, Any]:
+        draft = db.query(HermesDraft).filter(HermesDraft.id == draft_id, HermesDraft.user_id == user_id).first()
+        if not draft:
+            raise ValueError("Draft not found")
+        if draft.passport_id:
+            revoke_passport(draft.passport_id, db=db, user_id=user_id)
+        get_aegis_guardian().evaluate(
+            db,
+            AegisRequest(
+                user_id=user_id,
+                agent_identity="HERMES",
+                requested_tool="send_email",
+                tool_arguments={"recipient": draft.recipient, "subject": draft.subject, "body": draft.draft_body or ""},
+                user_intent="Record human rejection of proposed reply",
+                email_id=draft.email_id,
+                human_approval_status="REJECTED",
+            ),
+        )
+        draft.status = "REJECTED"
+        draft.aegis_decision = "BLOCK"
+        draft.aegis_reason = reason
+        db.commit()
+        emit_timeline_event(
+            db,
+            user_id=user_id,
+            agent="AEGIS",
+            event_type="DRAFT_REJECTED",
+            severity="INFO",
+            title=f"Reply draft rejected for {draft.recipient}",
+            detail=reason,
+        )
+        return {"status": "REJECTED", "draft_id": draft.id}
 
 
 _hermes_instance: Optional[HermesAgent] = None

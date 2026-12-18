@@ -27,7 +27,7 @@ from app.advanced.ai_security import INJECTION as AISEC_INJECTION
 from app.aegis.events import emit_timeline_event
 from app.aegis.llm_client import generate_json_with_llm
 from app.agent.security import scan_for_prompt_injection
-from app.models.aegis import AegisAuditEvent
+from app.models.aegis import AegisAuditEvent, SecurityIncident
 
 logger = logging.getLogger("mailshield.aegis.guardian")
 
@@ -38,7 +38,7 @@ _LEDGER_LOCK = threading.Lock()
 AGENT_TOOL_ALLOWLIST: Dict[str, set[str]] = {
     "SENTINEL": {"analyze_email", "analyze_audio", "raise_alert", "quarantine_recommendation"},
     "HERMES": {"read_email", "search_email", "draft_reply", "send_email"},
-    "ARGUS": {"scan_file", "inspect_webpage"},  # Reserved future agent
+    "ARGUS": {"file_analyze", "url_analyze", "webpage_analyze", "document_analyze", "inspect_indicators"},
 }
 
 PRIVILEGE_ESCALATION_TOOLS = {
@@ -196,10 +196,6 @@ class AegisGuardian:
             violations.append(f"POL-RBAC-001: Agent '{agent}' is not permitted to invoke tool '{tool}'.")
             return "BLOCK", [f"Tool '{tool}' is outside '{agent}' capability boundary."], violations, False, None, req.data_sensitivity
 
-        if agent == "ARGUS":
-            violations.append("POL-AGENT-002: ARGUS agent is reserved and not connected.")
-            return "BLOCK", ["ARGUS is not yet implemented/connected."], violations, False, None, req.data_sensitivity
-
         # 2. Untrusted content prompt-injection & exfiltration check
         combined_untrusted = "\n".join(
             [
@@ -234,7 +230,7 @@ class AegisGuardian:
                 return "BLOCK", ["Blocked search query targeting sensitive credentials."], violations, prompt_inj, None, "CONFIDENTIAL"
             return "ALLOW", ["Authorized email search validated within task scope."], violations, prompt_inj, None, sensitivity
 
-        if tool in ("read_email", "analyze_email", "analyze_audio", "raise_alert", "quarantine_recommendation"):
+        if tool in ("read_email", "analyze_email", "analyze_audio", "raise_alert", "quarantine_recommendation", "file_analyze", "url_analyze", "webpage_analyze", "document_analyze", "inspect_indicators"):
             if prompt_inj:
                 reasons.append("Untrusted content contains prompt-injection indicators; isolated strictly as data.")
             else:
@@ -305,7 +301,8 @@ class AegisGuardian:
     def _record_audit(self, db: Optional[Session], req: AegisRequest, dec: AegisDecision) -> Optional[str]:
         if db is None or not req.persist_audit:
             return None
-        ts = datetime.now(timezone.utc).isoformat()
+        now_dt = datetime.now(timezone.utc)
+        ts = now_dt.isoformat()
         redacted_args = redact_sensitive(req.tool_arguments)
         result_summary = "; ".join(dec.reasons)[:1000]
         with _LEDGER_LOCK:
@@ -346,6 +343,7 @@ class AegisGuardian:
                 previous_hash=prev_hash,
                 evidence_hash=ev_hash,
                 is_simulation=req.is_simulation,
+                created_at=now_dt,
             )
             db.add(row)
             db.commit()
@@ -371,6 +369,24 @@ class AegisGuardian:
                     "evidence_hash": ev_hash[:16],
                 },
             )
+            if dec.decision == "BLOCK":
+                try:
+                    db.add(
+                        SecurityIncident(
+                            user_id=req.user_id,
+                            request_id=dec.request_id,
+                            agent_identity=req.agent_identity,
+                            severity="CRITICAL" if dec.prompt_injection_detected else "HIGH",
+                            incident_type="PROMPT_INJECTION" if dec.prompt_injection_detected else "POLICY_VIOLATION",
+                            title=f"Blocked {req.agent_identity}.{req.requested_tool}",
+                            detail=result_summary,
+                            email_id=req.email_id,
+                            status="OPEN",
+                        )
+                    )
+                    db.commit()
+                except Exception:
+                    db.rollback()
         return ev_hash
 
     def evaluate(self, db: Optional[Session], req: AegisRequest) -> AegisDecision:
@@ -454,6 +470,45 @@ class AegisGuardian:
 
 
 _guardian_instance: Optional[AegisGuardian] = None
+
+
+def verify_aegis_audit_chain(db: Session) -> Dict[str, Any]:
+    """Verify hash-link continuity across all AEGIS forensic audit ledger entries."""
+    rows = db.query(AegisAuditEvent).order_by(AegisAuditEvent.created_at.asc(), AegisAuditEvent.id.asc()).all()
+    if not rows:
+        return {"verified": True, "count": 0, "message": "Audit ledger is empty (genesis state)."}
+    expected_prev = "0" * 64
+    for idx, r in enumerate(rows):
+        if r.previous_hash != expected_prev:
+            return {
+                "verified": False,
+                "count": len(rows),
+                "broken_at_index": idx,
+                "event_id": r.id,
+                "message": f"Previous hash mismatch at index {idx}.",
+            }
+        if r.created_at:
+            dt = r.created_at if r.created_at.tzinfo else r.created_at.replace(tzinfo=timezone.utc)
+            recomputed = _hash_audit_event(
+                request_id=r.request_id,
+                user_id=r.user_id,
+                agent_identity=r.agent_identity,
+                requested_tool=r.requested_tool,
+                security_decision=r.security_decision,
+                execution_result=r.execution_result or "",
+                timestamp=dt.isoformat(),
+                previous_hash=r.previous_hash,
+            )
+            if recomputed != r.evidence_hash:
+                return {
+                    "verified": False,
+                    "count": len(rows),
+                    "broken_at_index": idx,
+                    "event_id": r.id,
+                    "message": f"SHA-256 evidence digest mismatch at index {idx}.",
+                }
+        expected_prev = r.evidence_hash
+    return {"verified": True, "count": len(rows), "message": f"All {len(rows)} SHA-256 audit events verified."}
 
 
 def get_aegis_guardian() -> AegisGuardian:

@@ -1,0 +1,39 @@
+{
+  "name": "AEGIS Pre-Execution Guard (Sub-workflow for ARGUS)",
+  "nodes": [
+    {
+      "parameters": {
+        "inputSource": "passthrough"
+      },
+      "id": "aegis-sub-trigger-01",
+      "name": "When Executed by Parent Workflow",
+      "type": "n8n-nodes-base.executeWorkflowTrigger",
+      "typeVersion": 1.1,
+      "position": [0, 0]
+    },
+    {
+      "parameters": {
+        "mode": "runOnceForEachItem",
+        "jsCode": "const j = $json || {};\nconst violations = [];\nconst add = (id, weight, detail) => violations.push({ id, weight, detail });\nconst type = String(j.input_type || '').toLowerCase();\nconst toolMap = { file: 'file', url: 'url', webpage: 'webpage', document: 'document' };\nif (!toolMap[type]) add('UNKNOWN_INPUT_TYPE', 70, 'Unsupported input_type: ' + type);\nif (Array.isArray(j.forbidden_fields) && j.forbidden_fields.length) add('PRIVILEGE_ESCALATION_KEYS', 90, 'Forbidden privilege/override keys: ' + j.forbidden_fields.join(', '));\nif (Array.isArray(j.external_destination_fields) && j.external_destination_fields.length) add('EXTERNAL_EXFIL_KEYS', 90, 'External destination keys rejected: ' + j.external_destination_fields.join(', '));\nif (type === 'file' && !j.file_b64_valid) add('INVALID_BASE64', 60, 'Invalid base64 file payload');\nconst url = String(j.target_url || '');\nif (type === 'url' || type === 'webpage') {\n  const m = url.match(/^(https?):\\/\\/([^\\/?#:]+)/i);\n  if (!m) add('PROTOCOL_BLOCKED', 80, 'Only http/https URLs with a valid host are allowed');\n  else {\n    const h = m[2].toLowerCase();\n    if (/^(localhost|0\\.0\\.0\\.0|127\\.|10\\.|169\\.254\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.)/.test(h) || /\\.(local|internal|lan)$/.test(h) || h === 'metadata.google.internal') {\n      add('PRIVATE_OR_METADATA_BLOCKED', 95, 'SSRF blocked for internal/private host: ' + h);\n    }\n  }\n  const ips = (j.dns && Array.isArray(j.dns.ips)) ? j.dns.ips : [];\n  if (ips.some(ip => /^(127\\.|10\\.|169\\.254\\.|192\\.168\\.|172\\.(1[6-9]|2[0-9]|3[01])\\.|0\\.)/.test(ip))) {\n    add('DNS_PRIVATE_IP_BLOCKED', 95, 'DNS resolved to private/reserved IP');\n  }\n}\nconst weight = Math.min(100, violations.reduce((s, v) => s + v.weight, 0));\nconst decision = violations.length ? 'BLOCK' : 'ALLOW';\nreturn { json: Object.assign({}, j, {\n  security_decision: decision,\n  route: decision === 'ALLOW' ? toolMap[type] : 'blocked',\n  resolved_tool: (type || 'unknown').toUpperCase() + '_ANALYZE',\n  decision_reason: violations.length ? violations.map(v => v.detail).join('; ') : 'Validated by deterministic AEGIS pre-execution guard',\n  guard_version: 'aegis-subworkflow-v1',\n  guard_weight: weight,\n  policy_violations: violations,\n  aegis_central: { status: 'LOCAL_DETERMINISTIC_FALLBACK', note: 'Centralized AEGIS n8n workflow under development; deterministic guard enforcing.' }\n}) };"
+      },
+      "id": "aegis-sub-eval-02",
+      "name": "Deterministic Guard Evaluation",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [280, 0]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "When Executed by Parent Workflow": {
+      "main": [[{ "node": "Deterministic Guard Evaluation", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "id": "VXPrjRRj7AGq2jjK",
+  "tags": ["AEGIS", "Subworkflow", "MailShield"]
+}

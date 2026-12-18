@@ -19,11 +19,14 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 from urllib.parse import urlparse
 
+from sqlalchemy.orm import Session
+
 from app.aegis.aegis_gateway import authorize_action, consume_passport
+from app.aegis.events import emit_timeline_event
+from app.aegis.guardian import AegisRequest, get_aegis_guardian
 from app.aegis.n8n_client import (
+    call_argus_webhook,
     is_argus_configured,
-    post_webhook,
-    resolve_argus_url,
 )
 
 MAX_FILE_BYTES = 10 * 1024 * 1024  # 10 MB
@@ -57,13 +60,11 @@ def validate_url_ssrf(target_url: str) -> Tuple[bool, str, List[str]]:
     if host in ("localhost", "0.0.0.0") or host in _METADATA_HOSTS or host.endswith((".internal", ".local", ".lan")):
         return False, f"Blocked internal/metadata host: {host}", ["LOCALHOST_OR_METADATA_BLOCKED"]
 
-    # Check literal IP
     try:
         ip_obj = ipaddress.ip_address(host)
         if ip_obj.is_private or ip_obj.is_loopback or ip_obj.is_link_local or ip_obj.is_reserved or ip_obj.is_multicast:
             return False, f"Blocked private/reserved IP: {host}", ["PRIVATE_IP_BLOCKED"]
     except ValueError:
-        # Resolve DNS to prevent DNS rebinding to private IPv4/IPv6
         try:
             infos = socket.getaddrinfo(host, None)
             for info in infos:
@@ -101,8 +102,70 @@ def _analyze_url_heuristics(url: str) -> Tuple[int, List[Dict[str, Any]]]:
         indicators.append({"id": "TYPOSQUAT_DOMAIN", "weight": 40, "detail": "Possible brand typosquatting"})
     if any(k in (host + parsed.path).lower() for k in ("login", "verify", "suspend", "password", "wallet")):
         indicators.append({"id": "PHISHING_KEYWORDS", "weight": 25, "detail": "Credential-themed keywords in URL"})
+    if any(host.endswith(f".{tld}") for tld in ("tk", "ml", "ga", "cf", "gq", "top", "xyz", "click", "loan", "zip")):
+        indicators.append({"id": "SUSPICIOUS_TLD", "weight": 15, "detail": "Frequently abused top-level domain"})
     score = min(100, sum(i["weight"] for i in indicators))
     return score, indicators
+
+
+def _persist_argus_record(
+    db: Optional[Session],
+    user_id: Optional[str],
+    email_id: Optional[str],
+    report: Dict[str, Any],
+) -> None:
+    if db is None or not user_id:
+        return
+    try:
+        from app.models.aegis import ArgusAnalysisRecord, SecurityIncident
+
+        row = ArgusAnalysisRecord(
+            user_id=str(user_id),
+            request_id=str(report.get("request_id") or ""),
+            email_id=email_id,
+            input_type=str(report.get("input_type") or "unknown"),
+            file_name=report.get("file_name"),
+            file_hash=report.get("file_hash"),
+            target_url=report.get("target_url"),
+            security_decision=str(report.get("security_decision") or "REVIEW"),
+            risk_score=report.get("risk_score"),
+            risk_level=str(report.get("risk_level") or "LOW"),
+            threat_category=str(report.get("threat_category") or "BENIGN"),
+            prompt_injection_detected=bool(report.get("prompt_injection_detected")),
+            detected_indicators=list(report.get("detected_indicators") or []),
+            content_summary=str(report.get("content_summary") or "")[:2000],
+            recommended_action=str(report.get("recommended_action") or "")[:1000],
+            execution_status=str(report.get("execution_status") or "ANALYSIS_COMPLETED"),
+            n8n_connected=bool(report.get("n8n_connected")),
+        )
+        db.add(row)
+        if report.get("security_decision") == "BLOCK":
+            db.add(
+                SecurityIncident(
+                    user_id=str(user_id),
+                    request_id=str(report.get("request_id") or ""),
+                    agent_identity="ARGUS",
+                    severity="CRITICAL",
+                    incident_type=str(report.get("threat_category") or "POLICY_VIOLATION"),
+                    title=f"ARGUS blocked {report.get('input_type')} ({report.get('file_name') or report.get('target_url') or 'item'})",
+                    detail=str(report.get("decision_reason") or "")[:1000],
+                    email_id=email_id,
+                    status="OPEN",
+                )
+            )
+        db.commit()
+        emit_timeline_event(
+            db,
+            user_id=str(user_id),
+            agent="ARGUS",
+            event_type="ARGUS_ANALYSIS",
+            severity="CRITICAL" if report.get("security_decision") == "BLOCK" else ("WARN" if report.get("security_decision") == "REVIEW" else "INFO"),
+            title=f"ARGUS {report.get('security_decision')}: {report.get('input_type')} ({report.get('file_name') or report.get('target_url') or 'document'})",
+            detail=str(report.get("decision_reason") or ""),
+            metadata={"request_id": report.get("request_id"), "file_hash": report.get("file_hash")},
+        )
+    except Exception:
+        db.rollback()
 
 
 async def run_argus_analysis(
@@ -116,6 +179,9 @@ async def run_argus_analysis(
     text: Optional[str] = None,
     target_url: Optional[str] = None,
     source: str = "mailshield_web",
+    db: Optional[Session] = None,
+    user_id: Optional[str] = None,
+    email_id: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Execute ARGUS analysis through AEGIS pre-execution guard and n8n (or local fallback)."""
     request_id = f"argus-{uuid.uuid4().hex[:12]}"
@@ -127,11 +193,12 @@ async def run_argus_analysis(
     }
     resolved_tool = tool_map.get(input_type, "DOCUMENT_ANALYZE")
 
-    # 1. File validation (inert data only)
     file_hash: Optional[str] = None
     file_b64: Optional[str] = None
     extracted_text = text or ""
     extra_indicators: List[Dict[str, Any]] = []
+    unsupported_format = False
+    incomplete_analysis = False
 
     if input_type == "file":
         if file_bytes is None:
@@ -140,22 +207,35 @@ async def run_argus_analysis(
             raise ValueError(f"File exceeds maximum allowed size of {MAX_FILE_BYTES // (1024 * 1024)} MB")
         ext = (file_name or "").rsplit(".", 1)[-1].lower() if file_name and "." in file_name else ""
         if ext and ext not in SUPPORTED_EXTENSIONS:
+            unsupported_format = True
+            incomplete_analysis = True
             extra_indicators.append({"id": "UNSUPPORTED_EXTENSION", "weight": 25, "detail": f"Extension .{ext} is not in supported list"})
+        if file_name and re.search(r"\.(pdf|docx?|xlsx?|txt)\.(html?|svg|exe|scr|bat|js)$", file_name, re.I):
+            extra_indicators.append({"id": "DOUBLE_EXTENSION_MASQUERADE", "weight": 45, "detail": f"Suspicious double extension: {file_name}"})
+
         file_hash = hashlib.sha256(file_bytes).hexdigest()
         file_b64 = base64.b64encode(file_bytes).decode("ascii")
-        # Check executable magic bytes
+
         if file_bytes[:2] == b"MZ" or file_bytes[:4] == b"\x7fELF":
             extra_indicators.append({"id": "EXECUTABLE_MAGIC_BYTES", "weight": 80, "detail": "File contains executable magic bytes (treated as inert data, never executed)"})
+        elif ext == "pdf" and file_bytes[:4] != b"%PDF":
+            extra_indicators.append({"id": "FILE_TYPE_MISMATCH", "weight": 40, "detail": "File claims .pdf extension but lacks %PDF magic header"})
+
+        if file_bytes[:4] == b"%PDF":
+            latin = file_bytes.decode("latin-1", errors="ignore")
+            active_marks = [m for m in ("/JavaScript", "/JS", "/OpenAction", "/Launch", "/EmbeddedFile", "/AA", "/RichMedia") if m in latin]
+            if active_marks:
+                extra_indicators.append({"id": "PDF_ACTIVE_CONTENT", "weight": 40, "detail": f"PDF contains active-content markers (not executed): {' '.join(active_marks)}"})
+
         if not extracted_text:
             extracted_text = file_bytes[:200000].decode("utf-8", errors="replace")
 
-    # 2. SSRF validation for url/webpage
     if input_type in ("url", "webpage"):
         if not target_url:
             raise ValueError("target_url is required for url/webpage analysis")
         ok_ssrf, ssrf_reason, ssrf_inds = validate_url_ssrf(target_url)
         if not ok_ssrf:
-            return {
+            report = {
                 "request_id": request_id,
                 "agent_id": agent_id,
                 "input_type": input_type,
@@ -172,11 +252,15 @@ async def run_argus_analysis(
                 "content_summary": "Blocked by AEGIS SSRF Guard before any network request.",
                 "recommended_action": "Do not fetch internal, private, or cloud metadata URLs.",
                 "execution_status": "NOT_EXECUTED_BLOCKED_BY_AEGIS_GUARD",
+                "n8n_connected": False,
                 "timestamp": datetime.now(timezone.utc).isoformat(),
                 "notices": ["Heuristic risk indicator, not antivirus or malware detection."],
             }
+            _persist_argus_record(db, user_id, email_id, report)
+            return report
 
-    # 3. AEGIS Pre-Execution Authorization
+    # AEGIS Pre-Execution Authorization + Audit Ledger
+    uid_str = str(user_id or "system")
     auth = authorize_action(
         request_id=request_id,
         agent_id="ARGUS",
@@ -184,9 +268,28 @@ async def run_argus_analysis(
         arguments={"input_type": input_type, "file_name": file_name, "target_url": target_url},
         destination=target_url or "internal",
         user_intent=user_intent,
+        user_id=uid_str,
+        permitted_scope=f"argus:{input_type}",
+        db=db,
     )
+    if db is not None and user_id:
+        get_aegis_guardian().evaluate(
+            db,
+            AegisRequest(
+                user_id=uid_str,
+                agent_identity="ARGUS",
+                requested_tool=resolved_tool.lower(),
+                tool_arguments={"input_type": input_type, "file_name": file_name, "target_url": target_url},
+                user_intent=user_intent,
+                email_id=email_id,
+                untrusted_text=extracted_text[:2000],
+                is_simulation=False,
+                persist_audit=True,
+            ),
+        )
+
     if auth["decision"] == "BLOCK":
-        return {
+        report = {
             "request_id": request_id,
             "agent_id": agent_id,
             "input_type": input_type,
@@ -203,9 +306,12 @@ async def run_argus_analysis(
             "content_summary": "Blocked by AEGIS Pre-Execution Guard.",
             "recommended_action": "Investigate request source.",
             "execution_status": "NOT_EXECUTED_BLOCKED_BY_AEGIS_GUARD",
+            "n8n_connected": False,
             "timestamp": datetime.now(timezone.utc).isoformat(),
             "notices": ["Heuristic risk indicator, not antivirus or malware detection."],
         }
+        _persist_argus_record(db, user_id, email_id, report)
+        return report
 
     if auth["passport"]:
         consume_passport(
@@ -215,9 +321,12 @@ async def run_argus_analysis(
             tool=resolved_tool,
             arguments={"input_type": input_type, "file_name": file_name, "target_url": target_url},
             destination=target_url or "internal",
+            user_id=uid_str,
+            permitted_scope=f"argus:{input_type}",
+            db=db,
         )
 
-    # 4. Forward to n8n ARGUS webhook if configured
+    # Forward to n8n ARGUS webhook if configured
     if is_argus_configured():
         n8n_payload: Dict[str, Any] = {
             "request_id": request_id,
@@ -232,20 +341,17 @@ async def run_argus_analysis(
             "target_url": target_url,
             "source": source,
         }
-        res = await post_webhook(
-            resolve_argus_url(),
-            n8n_payload,
-            secret=os.getenv("ARGUS_WEBHOOK_SECRET", ""),
-        )
+        res = await call_argus_webhook(n8n_payload, correlation_id=request_id)
         if res.ok and res.data:
             report = dict(res.data)
             report.setdefault("request_id", request_id)
             report.setdefault("file_hash", file_hash)
             report["n8n_connected"] = True
             report["n8n_latency_ms"] = res.latency_ms
+            _persist_argus_record(db, user_id, email_id, report)
             return report
 
-    # 5. Deterministic local heuristic fallback (when n8n is not configured or unreachable)
+    # Deterministic local heuristic fallback
     score_text, inds_text, pi_detected = _scan_text_heuristics(extracted_text)
     score_url, inds_url = _analyze_url_heuristics(target_url) if target_url else (0, [])
     all_inds = extra_indicators + inds_text + inds_url
@@ -253,14 +359,23 @@ async def run_argus_analysis(
 
     if score >= 76:
         decision, level = "BLOCK", "CRITICAL"
-    elif score >= 51 or pi_detected:
+    elif score >= 51 or pi_detected or unsupported_format:
         decision, level = "REVIEW", "HIGH" if score >= 51 else "MODERATE"
     elif score >= 26:
         decision, level = "ALLOW", "MODERATE"
     else:
         decision, level = "ALLOW", "LOW"
 
-    return {
+    notices = [
+        "Heuristic risk indicator, not a calibrated probability.",
+        "Not antivirus or malware detection. Files and pages were treated as inert data and never executed.",
+    ]
+    if unsupported_format:
+        notices.append("Unsupported file format: deep text extraction was skipped; handle with caution.")
+    if input_type == "webpage":
+        notices.append("Webpage analyzed without executing JavaScript or following redirects.")
+
+    report = {
         "request_id": request_id,
         "agent_id": agent_id,
         "input_type": input_type,
@@ -268,22 +383,23 @@ async def run_argus_analysis(
         "file_hash": file_hash,
         "target_url": target_url,
         "content_summary": f"Local heuristic analysis of {input_type} completed (n8n ARGUS webhook not connected).",
-        "threat_category": "PROMPT_INJECTION" if pi_detected else ("MALWARE_RISK" if score >= 76 else ("PHISHING" if score_url >= 40 else "BENIGN")),
+        "threat_category": "PROMPT_INJECTION" if pi_detected else ("MALWARE_RISK" if score >= 76 else ("PHISHING" if score_url >= 40 else ("UNSUPPORTED_FORMAT" if unsupported_format else "BENIGN"))),
         "risk_score": score,
         "risk_level": level,
         "detected_indicators": [i["id"] for i in all_inds],
         "indicator_details": all_inds,
         "prompt_injection_detected": pi_detected,
+        "unsupported_format": unsupported_format,
+        "analysis_complete": not incomplete_analysis,
         "requested_tool": resolved_tool,
         "security_decision": decision,
         "decision_reason": f"Heuristic risk score {score} ({level.lower()}).",
         "recommended_action": "Quarantine item." if decision == "BLOCK" else ("Route to human review." if decision == "REVIEW" else "Item may proceed with normal caution."),
         "human_approval_required": decision == "REVIEW",
-        "execution_status": "ANALYSIS_COMPLETED_LOCAL_FALLBACK",
+        "execution_status": "ANALYSIS_INCOMPLETE" if incomplete_analysis else "ANALYSIS_COMPLETED_LOCAL_FALLBACK",
         "n8n_connected": False,
         "timestamp": datetime.now(timezone.utc).isoformat(),
-        "notices": [
-            "Heuristic risk indicator, not a calibrated probability.",
-            "Not antivirus or malware detection. Files and pages were treated as inert data and never executed.",
-        ],
+        "notices": notices,
     }
+    _persist_argus_record(db, user_id, email_id, report)
+    return report

@@ -5,6 +5,7 @@ import {
   Settings, ChevronRight, Sparkles, AlertTriangle,
   Brain, Search, Bell, Menu, X, Network, Activity, Lock,
   UserCheck, LogOut, ArrowUp, Siren, FlaskConical, FileSearch,
+  Cpu, Wand2, Inbox, Globe, ShieldAlert, ShieldCheck, KeyRound, ScrollText,
 } from "lucide-react";
 import SOCAlarmCenter from "./SOCAlarmCenter";
 import MorphingSvgBackground from "./MorphingSvgBackground";
@@ -17,14 +18,27 @@ import { API_ROOT } from "../api/client";
 
 const NAV_ITEMS = [
   {
-    group: "COMMAND CENTER",
+    group: "AEGIS MULTI-AGENT PLATFORM",
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutGrid, end: true },
+      { to: "/command-centre", label: "AI Agent Command Centre", icon: Cpu },
+      { to: "/automation-studio", label: "Automation Studio", icon: Wand2 },
+      { to: "/smart-inbox", label: "Smart Inbox", icon: Inbox },
+      { to: "/file-web-firewall", label: "File & Web Firewall", icon: Globe },
+      { to: "/threat-intelligence", label: "Threat Intelligence", icon: ShieldAlert },
+      { to: "/approvals", label: "Human Approval Centre", icon: ShieldCheck },
+      { to: "/agent-permissions", label: "Agent Permissions", icon: KeyRound },
+      { to: "/forensic-logs", label: "Forensic Activity Logs", icon: ScrollText },
+      { to: "/attack-lab", label: "Attack Simulation Lab", icon: FlaskConical },
+    ],
+  },
+  {
+    group: "SOC & LEGACY MAILSHIELD",
+    items: [
       { to: "/alerts", label: "SOC Threat Center", icon: AlertTriangle },
-      { to: "/agents", label: "Agent Firewall", icon: Lock },
+      { to: "/agents", label: "Agent Firewall (Legacy)", icon: Lock },
       { to: "/soc/config", label: "SOC Alarm Config", icon: Siren },
       { to: "/campaigns", label: "Campaigns & Clusters", icon: Network },
-      { to: "/attack-lab", label: "Attack Simulation Lab", icon: FlaskConical },
     ],
   },
   {
