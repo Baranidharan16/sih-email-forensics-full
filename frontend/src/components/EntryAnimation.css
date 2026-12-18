@@ -1,0 +1,814 @@
+/* Isolated stylesheet for MailShield 5-second cinematic entry animation.
+ * All selectors and keyframes are prefixed with `ms-entry-` to avoid affecting
+ * or colliding with any global or application styles.
+ */
+
+.ms-entry-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  perspective: 1100px;
+  background: radial-gradient(
+    circle at 50% 46%,
+    #1c090e 0%,
+    #0d0508 50%,
+    #040204 100%
+  );
+  color: #ffffff;
+  font-family: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  user-select: none;
+  -webkit-font-smoothing: antialiased;
+  animation: ms-entry-overlay-lifecycle 5000ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.ms-entry-overlay--releasing {
+  pointer-events: none;
+}
+
+/* Subtle tactical background grid */
+.ms-entry-grid {
+  position: absolute;
+  inset: -4%;
+  background-image:
+    linear-gradient(to right, rgba(239, 68, 68, 0.085) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(239, 68, 68, 0.085) 1px, transparent 1px),
+    linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+  background-size: 44px 44px, 44px 44px, 220px 220px, 220px 220px;
+  background-position: center center;
+  -webkit-mask-image: radial-gradient(ellipse 74% 68% at 50% 50%, #000 18%, transparent 82%);
+  mask-image: radial-gradient(ellipse 74% 68% at 50% 50%, #000 18%, transparent 82%);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ms-entry-grid-lifecycle 4800ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* 3D Perspective Cyber Floor Plane */
+.ms-entry-grid-3d {
+  position: absolute;
+  left: -30%;
+  right: -30%;
+  bottom: -22%;
+  height: 62%;
+  background-image:
+    linear-gradient(to right, rgba(239, 68, 68, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(255, 255, 255, 0.09) 1px, transparent 1px);
+  background-size: 56px 56px;
+  transform-origin: 50% 100%;
+  transform: rotateX(68deg) translateZ(0);
+  -webkit-mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.9) 10%, transparent 92%);
+  mask-image: linear-gradient(to top, rgba(0, 0, 0, 0.9) 10%, transparent 92%);
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: ms-entry-grid-3d-lifecycle 4700ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Soft ambient crimson + white radial glow */
+.ms-entry-ambient-glow {
+  position: absolute;
+  width: min(78vw, 660px);
+  height: min(78vw, 660px);
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(220, 38, 38, 0.2) 0%,
+    rgba(255, 255, 255, 0.045) 36%,
+    transparent 72%
+  );
+  opacity: 0;
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: ms-entry-ambient-lifecycle 4800ms ease-in-out forwards;
+}
+
+/* Converging 3D particle field (Phase 1: 0.0s - 1.5s) */
+.ms-entry-particles {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.ms-entry-particle {
+  position: absolute;
+  width: var(--ms-size, 3px);
+  height: var(--ms-size, 3px);
+  border-radius: 9999px;
+  background-color: var(--ms-color, #ef4444);
+  box-shadow: 0 0 9px var(--ms-color, #ef4444);
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ms-entry-particle-converge var(--ms-dur, 1100ms) cubic-bezier(0.16, 1, 0.3, 1) var(--ms-delay, 0ms) forwards;
+}
+
+/* 3D Tilted expanding radar waves (Phase 1: 0.0s - 1.5s) */
+.ms-entry-radar-layer {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.ms-entry-radar-wave {
+  position: absolute;
+  width: clamp(220px, 48vw, 440px);
+  height: clamp(220px, 48vw, 440px);
+  border-radius: 50%;
+  border: 1.25px solid rgba(239, 68, 68, 0.56);
+  box-shadow: 0 0 22px rgba(220, 38, 38, 0.2) inset, 0 0 10px rgba(255, 255, 255, 0.08);
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.ms-entry-radar-wave--1 {
+  animation: ms-entry-radar-pulse-3d 1180ms cubic-bezier(0.16, 1, 0.3, 1) 60ms forwards;
+}
+
+.ms-entry-radar-wave--2 {
+  border-color: rgba(255, 255, 255, 0.44);
+  animation: ms-entry-radar-pulse-flat 1180ms cubic-bezier(0.16, 1, 0.3, 1) 300ms forwards;
+}
+
+.ms-entry-radar-wave--3 {
+  border-color: rgba(248, 113, 113, 0.38);
+  animation: ms-entry-radar-pulse-3d 1180ms cubic-bezier(0.16, 1, 0.3, 1) 560ms forwards;
+}
+
+/* Central 3D stage container */
+.ms-entry-stage {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 1.5rem;
+  text-align: center;
+  transform-style: preserve-3d;
+  will-change: transform, opacity;
+  animation: ms-entry-stage-exit 850ms cubic-bezier(0.4, 0, 0.2, 1) 4000ms forwards;
+}
+
+/* Emblem + 3D orbital & network wrapper */
+.ms-entry-emblem-wrap {
+  position: relative;
+  width: clamp(195px, 39vw, 256px);
+  height: clamp(195px, 39vw, 256px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  perspective: 950px;
+  transform-style: preserve-3d;
+  transform: translateY(42px);
+  will-change: transform;
+  animation: ms-entry-emblem-lift 650ms cubic-bezier(0.22, 1, 0.36, 1) 2850ms forwards;
+}
+
+/* Soft crimson + white core glow behind shield (Phase 3: 2.0s - 3.0s) */
+.ms-entry-core-glow {
+  position: absolute;
+  width: 78%;
+  height: 78%;
+  border-radius: 50%;
+  background: radial-gradient(
+    circle,
+    rgba(255, 255, 255, 0.16) 0%,
+    rgba(239, 68, 68, 0.34) 36%,
+    rgba(185, 28, 28, 0.18) 62%,
+    transparent 76%
+  );
+  filter: blur(11px);
+  opacity: 0;
+  transform: scale(0.72);
+  will-change: transform, opacity;
+  animation: ms-entry-core-glow 2200ms cubic-bezier(0.22, 1, 0.36, 1) 1950ms forwards;
+}
+
+/* 3D Gyroscopic Orbital Rings (Phase 3: 2.0s - 3.2s) */
+.ms-entry-gyro-stage {
+  position: absolute;
+  inset: -12%;
+  transform-style: preserve-3d;
+  pointer-events: none;
+}
+
+.ms-entry-gyro-plane {
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  opacity: 0;
+  will-change: transform, opacity;
+}
+
+.ms-entry-gyro-plane--a {
+  border: 1.5px solid rgba(239, 68, 68, 0.52);
+  border-top-color: rgba(255, 255, 255, 0.92);
+  border-right-color: rgba(248, 113, 113, 0.72);
+  box-shadow: 0 0 14px rgba(239, 68, 68, 0.25);
+  animation: ms-entry-gyro-a 1650ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 1980ms forwards;
+}
+
+.ms-entry-gyro-plane--b {
+  inset: 8%;
+  border: 1px dashed rgba(255, 255, 255, 0.5);
+  border-bottom-color: rgba(239, 68, 68, 0.85);
+  animation: ms-entry-gyro-b 1650ms cubic-bezier(0.25, 0.46, 0.45, 0.94) 2040ms forwards;
+}
+
+/* Forensic network + orbital SVG layer */
+.ms-entry-network-svg {
+  position: absolute;
+  inset: -14%;
+  width: 128%;
+  height: 128%;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.ms-entry-net-line {
+  fill: none;
+  stroke: url(#msEntryNetGrad);
+  stroke-width: 1.3;
+  stroke-linecap: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  opacity: 0;
+  animation: ms-entry-net-draw 650ms cubic-bezier(0.22, 1, 0.36, 1) 2000ms forwards;
+}
+
+.ms-entry-net-line--delayed {
+  animation-delay: 2140ms;
+}
+
+.ms-entry-net-node {
+  fill: #ffffff;
+  filter: drop-shadow(0 0 4px rgba(239, 68, 68, 0.9));
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ms-entry-node-appear 450ms ease-out 2400ms forwards;
+}
+
+.ms-entry-net-node--delayed {
+  fill: #f87171;
+  animation-delay: 2520ms;
+}
+
+/* Controlled circular orbital scanner (Phase 3: 2.0s - 3.0s) */
+.ms-entry-orbit-track {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.2);
+  stroke-width: 1;
+  stroke-dasharray: 3 6;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation:
+    ms-entry-fade-in-out 1800ms ease-out 1980ms forwards,
+    ms-entry-orbit-spin-ccw 6000ms linear 1980ms infinite;
+}
+
+.ms-entry-orbit-arc {
+  fill: none;
+  stroke: url(#msEntryArcGrad);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-dasharray: 112 420;
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  animation:
+    ms-entry-fade-in-out 1650ms ease-in-out 2000ms forwards,
+    ms-entry-orbit-spin-cw 1350ms cubic-bezier(0.45, 0.05, 0.55, 0.95) 2000ms forwards;
+}
+
+/* 3D Shield wrapper for smooth 3D rotation & depth */
+.ms-entry-shield-3d {
+  position: relative;
+  z-index: 2;
+  width: 62%;
+  height: 62%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transform-style: preserve-3d;
+  will-change: transform;
+  animation: ms-entry-shield-3d-enter 1850ms cubic-bezier(0.22, 1, 0.36, 1) 1000ms forwards;
+}
+
+/* Central Shield & Envelope SVG (Phase 2: 1.0s - 2.0s) */
+.ms-entry-shield-svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(0 0 14px rgba(239, 68, 68, 0.35));
+}
+
+.ms-entry-shield-fill {
+  fill: url(#msEntryShieldFillGrad);
+  opacity: 0;
+  animation: ms-entry-simple-fade-in 520ms ease-out 1420ms forwards;
+}
+
+.ms-entry-shield-outer {
+  fill: none;
+  stroke: url(#msEntryShieldStrokeGrad);
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: ms-entry-stroke-draw 760ms cubic-bezier(0.22, 1, 0.36, 1) 1000ms forwards;
+}
+
+.ms-entry-shield-inner {
+  fill: none;
+  stroke: rgba(255, 255, 255, 0.45);
+  stroke-width: 1.1;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: ms-entry-stroke-draw 640ms cubic-bezier(0.22, 1, 0.36, 1) 1180ms forwards;
+}
+
+.ms-entry-envelope-fill {
+  fill: rgba(255, 255, 255, 0.08);
+  opacity: 0;
+  animation: ms-entry-simple-fade-in 400ms ease-out 1650ms forwards;
+}
+
+.ms-entry-envelope-box {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: ms-entry-stroke-draw 480ms cubic-bezier(0.22, 1, 0.36, 1) 1320ms forwards;
+}
+
+.ms-entry-envelope-flap {
+  fill: none;
+  stroke: #fca5a5;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
+  animation: ms-entry-stroke-draw 420ms cubic-bezier(0.22, 1, 0.36, 1) 1500ms forwards;
+}
+
+/* Smooth scanning beam + diagonal 3D glass sheen across shield & envelope */
+.ms-entry-scan-beam {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ms-entry-scan-sweep 740ms cubic-bezier(0.4, 0, 0.2, 1) 1420ms forwards;
+}
+
+.ms-entry-sheen {
+  opacity: 0;
+  will-change: transform, opacity;
+  animation: ms-entry-sheen-pass 780ms cubic-bezier(0.22, 1, 0.36, 1) 2320ms forwards;
+}
+
+/* Brand reveal (Phase 4: 3.0s - 4.0s) with crisp 3D flip-in */
+.ms-entry-brand {
+  margin-top: 0.75rem;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  perspective: 700px;
+}
+
+.ms-entry-title {
+  margin: 0;
+  font-size: clamp(1.85rem, 4.4vw, 2.85rem);
+  font-weight: 700;
+  line-height: 1.1;
+  letter-spacing: -0.025em;
+  opacity: 0;
+  transform: rotateX(18deg) translateY(14px);
+  transform-origin: 50% 100%;
+  will-change: transform, opacity;
+  animation: ms-entry-brand-in-3d 640ms cubic-bezier(0.22, 1, 0.36, 1) 3000ms forwards;
+}
+
+.ms-entry-title-mail {
+  color: #ffffff;
+  text-shadow: 0 0 18px rgba(255, 255, 255, 0.2);
+}
+
+.ms-entry-title-shield {
+  background: linear-gradient(135deg, #ffffff 0%, #fca5a5 32%, #ef4444 72%, #dc2626 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+}
+
+.ms-entry-divider {
+  width: clamp(128px, 28vw, 196px);
+  height: 1.5px;
+  margin: 0.65rem 0 0.7rem;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(239, 68, 68, 0.85) 28%,
+    rgba(255, 255, 255, 0.95) 50%,
+    rgba(239, 68, 68, 0.85) 72%,
+    transparent 100%
+  );
+  opacity: 0;
+  transform: scaleX(0.12);
+  will-change: transform, opacity;
+  animation: ms-entry-divider-expand 520ms cubic-bezier(0.22, 1, 0.36, 1) 3180ms forwards;
+}
+
+.ms-entry-tagline {
+  margin: 0;
+  font-family: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  font-size: clamp(0.76rem, 1.6vw, 0.94rem);
+  font-weight: 500;
+  letter-spacing: 0.16em;
+  color: #f1f5f9;
+  text-shadow: 0 0 16px rgba(239, 68, 68, 0.26);
+  opacity: 0;
+  transform: translateY(8px);
+  will-change: transform, opacity;
+  animation: ms-entry-tagline-in 560ms cubic-bezier(0.22, 1, 0.36, 1) 3340ms forwards;
+}
+
+/* ─── Keyframes ─────────────────────────────────────────────────────────── */
+
+@keyframes ms-entry-overlay-lifecycle {
+  0%,
+  84% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ms-entry-grid-lifecycle {
+  0% {
+    opacity: 0;
+    transform: scale(1.03);
+  }
+  14% {
+    opacity: 1;
+    transform: scale(1.015);
+  }
+  82% {
+    opacity: 0.85;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.99);
+  }
+}
+
+@keyframes ms-entry-grid-3d-lifecycle {
+  0% {
+    opacity: 0;
+    transform: rotateX(74deg) translateY(28px);
+  }
+  18% {
+    opacity: 0.72;
+    transform: rotateX(68deg) translateY(0);
+  }
+  82% {
+    opacity: 0.6;
+    transform: rotateX(66deg) translateY(-12px);
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(64deg) translateY(-20px);
+  }
+}
+
+@keyframes ms-entry-ambient-lifecycle {
+  0% {
+    opacity: 0;
+    transform: scale(0.85);
+  }
+  20% {
+    opacity: 0.88;
+    transform: scale(1);
+  }
+  80% {
+    opacity: 1;
+    transform: scale(1.05);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.08);
+  }
+}
+
+@keyframes ms-entry-particle-converge {
+  0% {
+    opacity: 0;
+    transform: translate3d(var(--ms-x), var(--ms-y), var(--ms-z, 0px)) scale(0.35);
+  }
+  22% {
+    opacity: 0.95;
+  }
+  82% {
+    opacity: 0.8;
+    transform: translate3d(calc(var(--ms-x) * 0.12), calc(var(--ms-y) * 0.12), 18px) scale(0.95);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(0, 0, 0) scale(0.2);
+  }
+}
+
+@keyframes ms-entry-radar-pulse-3d {
+  0% {
+    opacity: 0;
+    transform: rotateX(58deg) scale(0.14);
+  }
+  24% {
+    opacity: 0.78;
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(58deg) scale(1.95);
+  }
+}
+
+@keyframes ms-entry-radar-pulse-flat {
+  0% {
+    opacity: 0;
+    transform: scale(0.14);
+  }
+  24% {
+    opacity: 0.52;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.75);
+  }
+}
+
+@keyframes ms-entry-emblem-lift {
+  0% {
+    transform: translateY(42px);
+  }
+  100% {
+    transform: translateY(0);
+  }
+}
+
+@keyframes ms-entry-shield-3d-enter {
+  0% {
+    transform: rotateY(-28deg) rotateX(14deg) scale(0.9);
+  }
+  42% {
+    transform: rotateY(8deg) rotateX(-5deg) scale(1.02);
+  }
+  72% {
+    transform: rotateY(-3deg) rotateX(2deg) scale(1.01);
+  }
+  100% {
+    transform: rotateY(0deg) rotateX(0deg) scale(1);
+  }
+}
+
+@keyframes ms-entry-core-glow {
+  0% {
+    opacity: 0;
+    transform: scale(0.72);
+  }
+  36% {
+    opacity: 1;
+    transform: scale(1.06);
+  }
+  82% {
+    opacity: 0.94;
+    transform: scale(1);
+  }
+  100% {
+    opacity: 0.28;
+    transform: scale(0.96);
+  }
+}
+
+@keyframes ms-entry-gyro-a {
+  0% {
+    opacity: 0;
+    transform: rotateX(70deg) rotateY(22deg) rotateZ(0deg) scale(0.72);
+  }
+  18% {
+    opacity: 0.9;
+    transform: rotateX(68deg) rotateY(20deg) rotateZ(80deg) scale(1);
+  }
+  82% {
+    opacity: 0.85;
+    transform: rotateX(68deg) rotateY(20deg) rotateZ(310deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(68deg) rotateY(20deg) rotateZ(380deg) scale(1.06);
+  }
+}
+
+@keyframes ms-entry-gyro-b {
+  0% {
+    opacity: 0;
+    transform: rotateX(66deg) rotateY(-24deg) rotateZ(0deg) scale(0.76);
+  }
+  18% {
+    opacity: 0.85;
+    transform: rotateX(66deg) rotateY(-24deg) rotateZ(-70deg) scale(1);
+  }
+  82% {
+    opacity: 0.8;
+    transform: rotateX(66deg) rotateY(-24deg) rotateZ(-290deg) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: rotateX(66deg) rotateY(-24deg) rotateZ(-360deg) scale(1.05);
+  }
+}
+
+@keyframes ms-entry-stroke-draw {
+  0% {
+    stroke-dashoffset: 100;
+  }
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ms-entry-simple-fade-in {
+  0% {
+    opacity: 0;
+  }
+  100% {
+    opacity: 1;
+  }
+}
+
+@keyframes ms-entry-scan-sweep {
+  0% {
+    opacity: 0;
+    transform: translateY(-28px);
+  }
+  18% {
+    opacity: 1;
+  }
+  82% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(58px);
+  }
+}
+
+@keyframes ms-entry-sheen-pass {
+  0% {
+    opacity: 0;
+    transform: translateX(-85px);
+  }
+  25% {
+    opacity: 0.7;
+  }
+  80% {
+    opacity: 0.55;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(95px);
+  }
+}
+
+@keyframes ms-entry-net-draw {
+  0% {
+    opacity: 0;
+    stroke-dashoffset: 100;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0.82;
+    stroke-dashoffset: 0;
+  }
+}
+
+@keyframes ms-entry-node-appear {
+  0% {
+    opacity: 0;
+    transform: scale(0.2);
+  }
+  70% {
+    opacity: 1;
+    transform: scale(1.3);
+  }
+  100% {
+    opacity: 0.95;
+    transform: scale(1);
+  }
+}
+
+@keyframes ms-entry-fade-in-out {
+  0% {
+    opacity: 0;
+  }
+  20% {
+    opacity: 1;
+  }
+  78% {
+    opacity: 0.95;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+@keyframes ms-entry-orbit-spin-cw {
+  0% {
+    transform: rotate(-35deg);
+  }
+  100% {
+    transform: rotate(325deg);
+  }
+}
+
+@keyframes ms-entry-orbit-spin-ccw {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(-180deg);
+  }
+}
+
+@keyframes ms-entry-brand-in-3d {
+  0% {
+    opacity: 0;
+    transform: rotateX(18deg) translateY(14px);
+  }
+  100% {
+    opacity: 1;
+    transform: rotateX(0deg) translateY(0);
+  }
+}
+
+@keyframes ms-entry-tagline-in {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes ms-entry-divider-expand {
+  0% {
+    opacity: 0;
+    transform: scaleX(0.12);
+  }
+  100% {
+    opacity: 1;
+    transform: scaleX(1);
+  }
+}
+
+@keyframes ms-entry-stage-exit {
+  0% {
+    opacity: 1;
+    transform: translateZ(0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translateZ(36px) scale(1.03);
+  }
+}
+
+/* Accessibility defense-in-depth for reduced motion */
+@media (prefers-reduced-motion: reduce) {
+  .ms-entry-overlay,
+  .ms-entry-overlay * {
+    animation: none !important;
+    transition: none !important;
+  }
+}

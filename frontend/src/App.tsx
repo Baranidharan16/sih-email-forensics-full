@@ -30,10 +30,13 @@ import { ForgotPasswordPage, ResetPasswordPage } from "./pages/PasswordResetPage
 import { PublicPrivacyPolicyPage, TermsPage } from "./pages/PublicLegalPages";
 import { ChatProvider } from "./context/ChatContext";
 import { AuthProvider } from "./context/AuthContext";
+import EntryAnimation from "./components/EntryAnimation";
 
 export default function App() {
   return (
-    <BrowserRouter>
+    <>
+      <EntryAnimation />
+      <BrowserRouter>
       <AuthProvider>
         <ChatProvider>
           <Routes>
@@ -96,5 +99,6 @@ export default function App() {
         </ChatProvider>
       </AuthProvider>
     </BrowserRouter>
+    </>
   );
 }
