@@ -59,6 +59,11 @@ It ingests raw email artifacts (`.eml`, `.msg`), parses deep RFC 5322 header hie
 - Full RFC 5322 / MIME structure disassembly, multi-part attachment analysis, and cryptographic checksumming.
 - Chronological relay hop reconstruction through `Received` headers with hop timestamps, host mapping, and IP extraction.
 
+### 🔬 Independent Image Forensics Lab (`/image-forensics`)
+- **100% Local Processing**: Zero external cloud image uploads or third-party AI inference.
+- **9-Stage Computer Vision Pipeline**: Live event-synchronized visualization covering Image Ingestion (magic-byte & SHA-256), Pixel-Grid Telemetry, RGB Channel Decomposition, Bit-Plane Extraction (0–7), LSB Statistical Analysis, EXIF Metadata Inspection, Embedded/Trailing File Scanning, Morse Code Detection & Decoding, and Explainable Risk Classification.
+- **n8n Integration Ready**: Standalone REST API (`/api/forensics/analyze`, `/status/{id}`, `/results/{id}`, `/events/{id}`, `/report/{id}`) with `X-API-Key` auth, OpenAPI spec (`docs/image-forensics/openapi.yaml`), importable n8n workflow (`docs/image-forensics/n8n-workflow-image-forensics.json`), and full handoff guide (`docs/INTEGRATION_HANDOFF.md`).
+
 ### 2. 🛡️ Email Authentication & Domain Spoofing Verification
 - Corroborates SPF, DKIM, and DMARC alignment status.
 - Evaluates `From` ↔ `Reply-To` and `From` ↔ `Return-Path` alignment to detect display-name spoofing and cousin-domain impersonation (Levenshtein distance & Unicode homograph detection).

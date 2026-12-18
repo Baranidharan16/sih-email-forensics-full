@@ -4,7 +4,7 @@ import {
   LayoutGrid, UploadCloud, History, Archive, Link2,
   Settings, ChevronRight, Sparkles, AlertTriangle,
   Brain, Search, Bell, Menu, X, Network, Activity, Lock,
-  UserCheck, LogOut, ArrowUp, Siren, FlaskConical,
+  UserCheck, LogOut, ArrowUp, Siren, FlaskConical, FileSearch,
 } from "lucide-react";
 import SOCAlarmCenter from "./SOCAlarmCenter";
 import MorphingSvgBackground from "./MorphingSvgBackground";
@@ -21,6 +21,7 @@ const NAV_ITEMS = [
     items: [
       { to: "/dashboard", label: "Dashboard", icon: LayoutGrid, end: true },
       { to: "/alerts", label: "SOC Threat Center", icon: AlertTriangle },
+      { to: "/agents", label: "Agent Firewall", icon: Lock },
       { to: "/soc/config", label: "SOC Alarm Config", icon: Siren },
       { to: "/campaigns", label: "Campaigns & Clusters", icon: Network },
       { to: "/attack-lab", label: "Attack Simulation Lab", icon: FlaskConical },
@@ -37,6 +38,7 @@ const NAV_ITEMS = [
     group: "FORENSICS",
     items: [
       { to: "/evidence-vault", label: "Evidence Vault", icon: Archive },
+      { to: "/image-forensics", label: "Image Forensics", icon: FileSearch },
       { to: "/ledger", label: "Integrity Ledger", icon: Link2 },
       { to: "/privacy", label: "Privacy & Compliance", icon: Lock },
     ],

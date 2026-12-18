@@ -1,0 +1,157 @@
+{
+  "name": "Image Forensics - Local Analysis Pipeline",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "manual-trigger",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [200, 300]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "={{$env.FORENSICS_API_BASE_URL || 'http://host.docker.internal:8000'}}/api/forensics/analyze?async_mode=true",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{$env.IMAGE_FORENSICS_API_KEY || ''}}"
+            }
+          ]
+        },
+        "sendBody": true,
+        "contentType": "multipart-form-data",
+        "bodyParameters": {
+          "parameters": [
+            {
+              "parameterType": "formBinaryData",
+              "name": "file",
+              "inputDataFieldName": "data"
+            }
+          ]
+        }
+      },
+      "id": "submit-image",
+      "name": "Submit to Image Forensics",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [440, 300]
+    },
+    {
+      "parameters": {
+        "amount": 1,
+        "unit": "seconds"
+      },
+      "id": "wait-poll",
+      "name": "Wait 1s",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [660, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{($env.FORENSICS_API_BASE_URL || 'http://host.docker.internal:8000') + '/api/forensics/status/' + $node['Submit to Image Forensics'].json.analysis_id}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{$env.IMAGE_FORENSICS_API_KEY || ''}}"
+            }
+          ]
+        }
+      },
+      "id": "check-status",
+      "name": "Check Processing Status",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [880, 300]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "string": [
+            {
+              "value1": "={{$json.status}}",
+              "operation": "equals",
+              "value2": "completed"
+            }
+          ]
+        }
+      },
+      "id": "if-completed",
+      "name": "Is Completed?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1100, 300]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "={{($env.FORENSICS_API_BASE_URL || 'http://host.docker.internal:8000') + '/api/forensics/report/' + $node['Submit to Image Forensics'].json.analysis_id}}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "X-API-Key",
+              "value": "={{$env.IMAGE_FORENSICS_API_KEY || ''}}"
+            }
+          ]
+        }
+      },
+      "id": "get-report",
+      "name": "Retrieve Forensic Report",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [1340, 220]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "number": [
+            {
+              "value1": "={{$json.risk_assessment.score}}",
+              "operation": "largerEqual",
+              "value2": 50
+            }
+          ]
+        }
+      },
+      "id": "route-risk",
+      "name": "Evaluate Risk >= 50",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2,
+      "position": [1560, 220]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [[{"node": "Submit to Image Forensics", "type": "main", "index": 0}]]
+    },
+    "Submit to Image Forensics": {
+      "main": [[{"node": "Wait 1s", "type": "main", "index": 0}]]
+    },
+    "Wait 1s": {
+      "main": [[{"node": "Check Processing Status", "type": "main", "index": 0}]]
+    },
+    "Check Processing Status": {
+      "main": [[{"node": "Is Completed?", "type": "main", "index": 0}]]
+    },
+    "Is Completed?": {
+      "main": [
+        [{"node": "Retrieve Forensic Report", "type": "main", "index": 0}],
+        [{"node": "Wait 1s", "type": "main", "index": 0}]
+      ]
+    },
+    "Retrieve Forensic Report": {
+      "main": [[{"node": "Evaluate Risk >= 50", "type": "main", "index": 0}]]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1"
+  }
+}

@@ -1,3 +1,4 @@
+import AgentFirewall from "./pages/AgentFirewall";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import Layout from "./components/Layout";
 import DashboardPage from "./pages/DashboardPage";
@@ -10,6 +11,7 @@ import IntegrityLedgerPage from "./pages/IntegrityLedgerPage";
 import { CampaignsPage } from "./pages/CampaignsPage";
 import { PerformancePage } from "./pages/PerformancePage";
 import { PrivacyPage } from "./pages/PrivacyPage";
+import ImageForensicsPage from "./pages/ImageForensicsPage";
 import SOCConfigPage from "./pages/SOCConfigPage";
 import AttackLabPage from "./pages/AttackLabPage";
 import LoginPage from "./pages/LoginPage";
@@ -52,12 +54,14 @@ export default function App() {
                 <Route path="/alerts" element={<AlertsPage />} />
                 <Route path="/soc" element={<AlertsPage />} />
                 <Route path="/soc/config" element={<SOCConfigPage />} />
+                <Route path="/agents" element={<AgentFirewall />} />
                 <Route path="/campaigns" element={<CampaignsPage />} />
                 <Route path="/attack-lab" element={<AttackLabPage />} />
 
                 {/* Evidence & Forensics */}
                 <Route path="/evidence" element={<EvidenceVaultPage />} />
                 <Route path="/evidence-vault" element={<EvidenceVaultPage />} />
+                <Route path="/image-forensics" element={<ImageForensicsPage />} />
                 <Route path="/ledger" element={<IntegrityLedgerPage />} />
                 <Route path="/privacy" element={<PrivacyPage />} />
 
